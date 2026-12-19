@@ -1,8 +1,9 @@
 import esbuild from 'esbuild';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
-const root = '/home/trevor/projetos/oraculo-3d';
+const root = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.join(root, 'dist');
 fs.mkdirSync(distDir, { recursive: true });
 
@@ -18,6 +19,8 @@ const jsRes = await esbuild.build({
 
 const bundledJs = jsRes.outputFiles[0].text;
 const cssRaw = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
+const cssRes = await esbuild.transform(cssRaw, { loader: 'css', minify: true });
+const bundledCss = cssRes.code;
 
 const html = `<!doctype html>
 <html lang="pt-BR">
@@ -26,7 +29,7 @@ const html = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#060810" />
   <title>Oráculo Procedural 3D — Matriz Cúbica Fractal</title>
-  <style>${cssRaw}</style>
+  <style>${bundledCss}</style>
 </head>
 <body>
   <div id="app">
@@ -50,10 +53,15 @@ const html = `<!doctype html>
       <div class="context-strip hidden" id="context-strip"></div>
 
       <div class="cast-hud hidden" id="cast-hud">
-        <button class="cast-pill primary" id="cast-launch-btn">✦ Lançar</button>
+        <button class="cast-pill primary" id="cast-launch-btn">✦ Lançar (6)</button>
         <button class="cast-pill" id="cast-pause-btn">⏸ Pausar</button>
         <button class="cast-pill" id="cast-speed-btn">1× Vel</button>
         <button class="cast-pill" id="cast-vectors-btn">20 Vetores</button>
+      </div>
+
+      <div class="cast-count-bar hidden" id="cast-count-bar" aria-label="Quantidade de nodos para lançar">
+        <span class="cast-count-label">Nodos:</span>
+        <div class="cast-count-pills" id="cast-count-pills"></div>
       </div>
 
       <div class="filter-drawer hidden" id="filter-drawer">

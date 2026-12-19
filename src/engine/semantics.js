@@ -233,11 +233,19 @@ function inferFromText(cell, level) {
   return { element, tria, domain };
 }
 
+const PROFILE_CACHE = new Map();
+
 export function getSemanticProfile(cell, level) {
+  const cacheKey = cell.id ? `${level}:${cell.id}` : null;
+  if (cacheKey) {
+    const cached = PROFILE_CACHE.get(cacheKey);
+    if (cached) return cached;
+  }
+
   const override = EXACT_OVERRIDES[cell.name];
   const base = override || inferFromText(cell, level);
   const dom = DOMAIN_TEMPLATES[base.domain] || DOMAIN_TEMPLATES.fluxo;
-  return {
+  const profile = Object.freeze({
     element: base.element,
     elementLabel: ELEMENT_LABELS[base.element] || 'Éter',
     tria: base.tria,
@@ -248,5 +256,8 @@ export function getSemanticProfile(cell, level) {
     flow: dom.flow,
     tension: dom.tension,
     question: dom.question,
-  };
+  });
+
+  if (cacheKey) PROFILE_CACHE.set(cacheKey, profile);
+  return profile;
 }

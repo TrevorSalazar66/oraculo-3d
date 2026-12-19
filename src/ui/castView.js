@@ -1,0 +1,489 @@
+// Camada de UI do Modo Tiragem (telemetria ao vivo, 3 marcos temporais e constelações emergentes)
+
+import { CORE_GRAVITY, NODE_COUNT_OPTIONS } from '../engine/physics.js';
+import { buildEmergingConstellations, computeNodeReach } from '../engine/constellation.js';
+import { interpretConstellation, interpretPath } from '../engine/interpreter.js';
+import { NODE_DOT_COLORS, escapeHtml } from './utils.js';
+
+function getMilestoneForSlot(node, slot) {
+  if (slot === 'past') return node.past;
+  if (slot === 'present') return node.present;
+  if (slot === 'future') return node.future;
+  return null;
+}
+
+function getBestAvailableResolved(node, castTimeSlot) {
+  const chosen = getMilestoneForSlot(node, castTimeSlot);
+  if (chosen) return { milestone: chosen, resolved: chosen.resolved, isPending: false };
+  return { milestone: null, resolved: node.currentResolved, isPending: true };
+}
+
+function buildConstellationSig(graph) {
+  if (!graph) return '';
+  const groups = graph.constellations.map(c => c.nodes.join(',')).join('|');
+  return `${graph.constellations.length}:${graph.edges.length}:${graph.isolated.length}:${groups}`;
+}
+
+function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
+  const chain = res.layers.map(l => l.cell);
+  const intensities = res.layers.map(l => l.intensity);
+  const interp = interpretPath(chain, intensities);
+  const chem = interp.chemistry;
+  const pure = interp.pureSign;
+
+  const layersHtml = res.layers
+    .map(
+      (l) => `<div class="layer-row">
+        <span class="layer-lvl">B${l.level}</span>
+        <span class="layer-name">${escapeHtml(l.cell.name)}</span>
+        <span class="layer-pct">${l.intensity}%</span>
+        <div class="intensity-track">
+          <div class="intensity-fill" style="width:${l.intensity}%;background:${l.cell.color}"></div>
+        </div>
+      </div>`
+    )
+    .join('');
+
+  return `
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">${escapeHtml(slotTitle)} · 5 Camadas</span>
+        <span class="chem-badge" style="background:${chem.badgeColor}">${escapeHtml(chem.badge.split(' / ')[0])}</span>
+      </div>
+      ${triggerNote ? `<div style="font-size:11px;color:#93c5fd;margin-bottom:7px">${escapeHtml(triggerNote)}</div>` : ''}
+      ${layersHtml}
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">Signo Puro Celular (B5)</span>
+        <span class="tag" style="padding:2px 7px;font-size:10px">${escapeHtml(pure.profile.elementLabel)} · ${escapeHtml(pure.profile.triaShort)}</span>
+      </div>
+      <p class="section-body"><strong>${escapeHtml(pure.name)}:</strong> ${escapeHtml(pure.description)}</p>
+    </div>
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">Camadas Sobrepostas pelo Caminho</span>
+      </div>
+      <p class="section-body" style="margin-bottom:6px">${escapeHtml(interp.layeredNarrative)}</p>
+      <p class="section-body" style="color:#cbd5e1;font-size:12px">${escapeHtml(chem.summary)}</p>
+      ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
+    </div>
+
+    <div class="section-card">
+      <div class="section-head"><span class="section-title">Possibilidades de Interpretação</span></div>
+      <div class="poss-list">
+        <div class="poss-item flow"><span class="poss-label">Em Fluxo / Alinhamento</span>${escapeHtml(interp.possibilities.flow)}</div>
+        <div class="poss-item tension"><span class="poss-label">Sob Saturação / Atrito</span>${escapeHtml(interp.possibilities.tension)}</div>
+        <div class="poss-item action"><span class="poss-label">Chave Prática</span>${escapeHtml(interp.possibilities.action)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function buildTemporalArcHtml(node) {
+  if (!node.past && !node.present && !node.future) {
+    return `<div class="temporal-arc">Acompanhando o lançamento do nodo — os 3 blocos temporais (<strong>+50% Passado</strong>, <strong>0% Presente</strong> e <strong>-50% / Órbita Futuro</strong>) acenderão automaticamente à medida que a força original se transforma.</div>`;
+  }
+  const pTxt = node.past
+    ? `<strong>Origem (+50%):</strong> ${escapeHtml(node.past.resolved.layers[0].cell.shortName)} › ${escapeHtml(node.past.resolved.layers[4].cell.name)}`
+    : '<strong>Origem (+50%):</strong> aguardando...';
+  const prTxt = node.present
+    ? `<strong>Atual (0%):</strong> ${escapeHtml(node.present.resolved.layers[0].cell.shortName)} › ${escapeHtml(node.present.resolved.layers[4].cell.name)}`
+    : '<strong>Atual (0%):</strong> desacelerando...';
+  const fTxt = node.future
+    ? `<strong>Consequência (${escapeHtml(node.future.triggerLabel)}):</strong> ${escapeHtml(node.future.resolved.layers[0].cell.shortName)} › ${escapeHtml(node.future.resolved.layers[4].cell.name)}`
+    : '<strong>Consequência (-50% / Órbita):</strong> em deriva gravitacional...';
+
+  return `<div class="temporal-arc">
+    ${pTxt}<br/>
+    ${prTxt}<br/>
+    ${fTxt}
+  </div>`;
+}
+
+export function updateCastLiveUI(ctx) {
+  const { state, dom, actions } = ctx;
+  if (!state.castSim) return;
+
+  // Atualiza contador da aba de Constelações sem recriar os botões
+  const constTabBtn = dom.sheetTabs.querySelector('[data-tab="constelacao"]');
+  if (constTabBtn && state.lastConstellationGraph) {
+    constTabBtn.textContent = `Constelações (${state.lastConstellationGraph.constellations.length})`;
+  }
+
+  // Se o usuário está na aba de Constelações, só re-renderiza quando a topologia mudar (preservando scroll)
+  if (state.castTab === 'constelacao') {
+    if (state.castConstellationSlot === 'live' && state.lastConstellationGraph) {
+      const sig = buildConstellationSig(state.lastConstellationGraph);
+      if (dom.sheetContent.dataset.constSig !== sig) {
+        const prevScroll = dom.sheetContent.scrollTop;
+        renderCastConstellationTab(ctx);
+        dom.sheetContent.scrollTop = prevScroll;
+      }
+    }
+    return;
+  }
+
+  const node = state.castSim.nodes[state.selectedCastNodeIdx] || state.castSim.nodes[0];
+  if (!node) return;
+
+  const elPhase = document.getElementById('live-phase');
+  if (!elPhase) {
+    actions.renderSheetContent();
+    return;
+  }
+
+  // Re-render completo automático quando um novo marco temporal (Passado/Presente/Futuro) acabou de ser alcançado
+  const milestoneSig = `${Boolean(node.past)}_${Boolean(node.present)}_${Boolean(node.future)}`;
+  if (dom.sheetContent.dataset.milestoneSig !== milestoneSig) {
+    dom.sheetContent.dataset.milestoneSig = milestoneSig;
+    actions.renderSheetContent();
+    return;
+  }
+
+  const elForcePct = document.getElementById('live-force-pct');
+  const elSpeed = document.getElementById('live-speed');
+  const elRad = document.getElementById('live-radius');
+  const elDens = document.getElementById('live-density');
+  const elFace = document.getElementById('live-face');
+  const elCoord = document.getElementById('live-coord');
+  const elBrief = document.getElementById('live-brief-address');
+
+  elPhase.textContent = node.phaseLabel;
+  elPhase.className = `phase-badge phase-${node.phase}`;
+  if (elForcePct) {
+    const pct = Math.round(node.forceRatio * 100);
+    elForcePct.textContent = `${pct > 0 ? '+' : ''}${pct}% F₀`;
+  }
+  if (elSpeed) elSpeed.textContent = `${Math.round(node.currentSpeed)} u/s`;
+  if (elRad) elRad.textContent = `${Math.round(node.currentRadius)} / 900`;
+  if (elDens) elDens.textContent = `ρ ${node.currentDensity.toFixed(2)}`;
+  if (elFace) elFace.textContent = `${node.currentFace.id} (${node.currentNudge.toFixed(2)})`;
+
+  const { resolved } = getBestAvailableResolved(node, state.castTimeSlot);
+  if (elCoord) elCoord.textContent = `(${resolved.globalCoord.x}, ${resolved.globalCoord.y}, ${resolved.globalCoord.z})`;
+  if (elBrief) {
+    elBrief.textContent = `${resolved.layers[0].cell.shortName} › ${resolved.layers[4].cell.name}`;
+  }
+}
+
+export function renderCastNodeTab(ctx) {
+  const { state, dom, scene3d, actions } = ctx;
+  if (!state.castSim) {
+    dom.sheetContent.innerHTML = `<div class="empty-state">Toque em <strong>✦ Lançar</strong> para disparar os nodos do Núcleo Gravitacional.</div>`;
+    return;
+  }
+
+  const sim = state.castSim;
+  const node = sim.nodes[state.selectedCastNodeIdx] || sim.nodes[0];
+  dom.sheetContent.dataset.milestoneSig = `${Boolean(node.past)}_${Boolean(node.present)}_${Boolean(node.future)}`;
+
+  const { resolved, isPending } = getBestAvailableResolved(node, state.castTimeSlot);
+
+  const nodePills = sim.nodes
+    .map((n, i) => {
+      const col = NODE_DOT_COLORS[i % NODE_DOT_COLORS.length];
+      const marks = `${n.past ? '●' : '○'}${n.present ? '●' : '○'}${n.future ? '●' : '○'}`;
+      return `<button class="node-pill ${i === state.selectedCastNodeIdx ? 'selected' : ''}" data-cnode="${i}">
+        <span class="swatch" style="background:${col};width:8px;height:8px;border-radius:50%"></span>
+        N#${i + 1} · ${marks}
+      </button>`;
+    })
+    .join('');
+
+  const countChips = NODE_COUNT_OPTIONS
+    .map(
+      (cnt) =>
+        `<button class="chip ${state.castNodeCount === cnt ? 'selected' : ''}" data-castcnt="${cnt}">${cnt}</button>`
+    )
+    .join('');
+
+  const nodeReach = computeNodeReach(resolved);
+  const graph = state.lastConstellationGraph;
+  const groupIdx = graph ? graph.nodeGroupMap[node.index] : -1;
+  const groupLabel =
+    groupIdx >= 0 && graph && graph.constellations[groupIdx]
+      ? `Constelação #${graph.constellations[groupIdx].id} (${graph.constellations[groupIdx].nodes.length} nodos)`
+      : 'Estrela Isolada';
+
+  const slotMeta = {
+    past: {
+      title: 'Passado · Causa / Origem (+50% F₀)',
+      note: node.past
+        ? `Registrado em t=${node.past.time.toFixed(2)}s quando o nodo atingiu +50% da força original (r=${Math.round(node.past.radius)}, ρ=${node.past.density.toFixed(2)}).`
+        : 'Ainda em lançamento — aguardando atingir +50% da força original.',
+    },
+    present: {
+      title: 'Presente · Estado Atual (0% F₀)',
+      note: node.present
+        ? `Registrado em t=${node.present.time.toFixed(2)}s quando o nodo perdeu 100% da força original de lançamento (r=${Math.round(node.present.radius)}, ρ=${node.present.density.toFixed(2)}).`
+        : 'Aguardando a perda total (0%) da força original — exibindo bloco atual ao vivo.',
+    },
+    future: {
+      title: 'Futuro · Consequência (-50% / Órbita)',
+      note: node.future
+        ? `Gatilho: ${node.future.triggerLabel} em t=${node.future.time.toFixed(2)}s (r=${Math.round(node.future.radius)}, ρ=${node.future.density.toFixed(2)}).`
+        : 'Aguardando retorno a -50% de F₀ ou estabilização em órbita previsível — exibindo posição atual ao vivo.',
+    },
+  }[state.castTimeSlot];
+
+  const pctNow = Math.round(node.forceRatio * 100);
+
+  dom.sheetContent.innerHTML = `
+    <div class="node-selector-strip">${nodePills}</div>
+
+    <div class="cell-header" style="margin-bottom:8px">
+      <div class="cell-title-wrap">
+        <div class="cell-kicker">
+          <span class="cell-swatch" style="background:${NODE_DOT_COLORS[node.index % NODE_DOT_COLORS.length]}"></span>
+          <span>Nodo #${node.index + 1} · Dodecaedro V#${node.vectorId}/20 · F₀=${node.initialForce}</span>
+        </div>
+        <div class="cell-title" id="live-brief-address">${escapeHtml(resolved.layers[0].cell.shortName)} › ${escapeHtml(resolved.layers[4].cell.name)}</div>
+      </div>
+      <span class="phase-badge phase-${node.phase}" id="live-phase">${escapeHtml(node.phaseLabel)}</span>
+    </div>
+
+    <!-- 3 MARCOS TEMPORAIS DE LEITURA -->
+    <div class="triad-bar">
+      <button class="triad-btn past ${node.past ? 'ready' : ''} ${state.castTimeSlot === 'past' ? 'selected' : ''}" data-slot="past">
+        <span class="triad-tag">⏮ Passado</span>
+        <span class="triad-sub">+50% F₀ · Origem</span>
+        <span class="triad-cell">${node.past ? escapeHtml(node.past.resolved.layers[4].cell.shortName) : 'Aguardando...'}</span>
+      </button>
+      <button class="triad-btn present ${node.present ? 'ready' : ''} ${state.castTimeSlot === 'present' ? 'selected' : ''}" data-slot="present">
+        <span class="triad-tag">⏺ Presente</span>
+        <span class="triad-sub">0% F₀ · Atual</span>
+        <span class="triad-cell">${node.present ? escapeHtml(node.present.resolved.layers[4].cell.shortName) : 'Aguardando...'}</span>
+      </button>
+      <button class="triad-btn future ${node.future ? 'ready' : ''} ${state.castTimeSlot === 'future' ? 'selected' : ''}" data-slot="future">
+        <span class="triad-tag">⏭ Futuro</span>
+        <span class="triad-sub">${node.future ? escapeHtml(node.future.triggerLabel) : '-50% / Órbita'}</span>
+        <span class="triad-cell">${node.future ? escapeHtml(node.future.resolved.layers[4].cell.shortName) : 'Aguardando...'}</span>
+      </button>
+    </div>
+
+    ${buildTemporalArcHtml(node)}
+
+    <div class="telemetry-grid">
+      <div class="tel-box">
+        <div class="tel-k">Força no Vetor</div>
+        <div class="tel-v" id="live-force-pct">${pctNow > 0 ? '+' : ''}${pctNow}% F₀</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Velocidade</div>
+        <div class="tel-v" id="live-speed">${Math.round(node.currentSpeed)} u/s</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Dist. (G=${CORE_GRAVITY})</div>
+        <div class="tel-v" id="live-radius">${Math.round(node.currentRadius)} / 900</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Densidade Bloco</div>
+        <div class="tel-v" id="live-density">ρ ${node.currentDensity.toFixed(2)}</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Empurrão Face</div>
+        <div class="tel-v" id="live-face">${escapeHtml(node.currentFace.id)} (${node.currentNudge.toFixed(2)})</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Alcance Celular</div>
+        <div class="tel-v">R ${nodeReach.radius} · ≤${nodeReach.maxLinks} elos</div>
+      </div>
+      <div class="tel-box" style="grid-column: span 2">
+        <div class="tel-k">Vínculo Atual</div>
+        <div class="tel-v">${escapeHtml(groupLabel)}</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Célula 1.800³</div>
+        <div class="tel-v" id="live-coord" style="font-family:monospace;font-size:10px">(${resolved.globalCoord.x},${resolved.globalCoord.y},${resolved.globalCoord.z})</div>
+      </div>
+    </div>
+
+    <div id="live-reading-container">
+      ${buildCastNodeReadingHtml(resolved, isPending ? `${slotMeta.title} (ao vivo)` : slotMeta.title, slotMeta.note)}
+    </div>
+
+    <div class="section-card">
+      <div class="section-head"><span class="section-title">Quantidade de Nodos (Múltiplos de 3: 6 a 30)</span></div>
+      <div class="node-controls" style="margin-bottom:0">${countChips}</div>
+    </div>
+  `;
+
+  dom.sheetContent.querySelectorAll('[data-cnode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedCastNodeIdx = Number(btn.dataset.cnode);
+      scene3d.highlightCastNode(state.selectedCastNodeIdx);
+      renderCastNodeTab(ctx);
+    });
+  });
+
+  dom.sheetContent.querySelectorAll('[data-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.castTimeSlot = btn.dataset.slot;
+      renderCastNodeTab(ctx);
+    });
+  });
+
+  dom.sheetContent.querySelectorAll('[data-castcnt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.castNodeCount = Number(btn.dataset.castcnt);
+      actions.launchNewCast();
+    });
+  });
+}
+
+export function renderCastConstellationTab(ctx) {
+  const { state, dom, scene3d, actions } = ctx;
+  if (!state.castSim) {
+    dom.sheetContent.innerHTML = `<div class="empty-state">Nenhuma tiragem ativa.</div>`;
+    return;
+  }
+
+  const sim = state.castSim;
+  const slot = state.castConstellationSlot;
+
+  const items = sim.nodes.map((node) => {
+    let pos = node.pos;
+    let resolved = node.currentResolved;
+    if (slot === 'past' && node.past) { pos = node.past.pos; resolved = node.past.resolved; }
+    else if (slot === 'present' && node.present) { pos = node.present.pos; resolved = node.present.resolved; }
+    else if (slot === 'future' && node.future) { pos = node.future.pos; resolved = node.future.resolved; }
+    return { index: node.index, pos, resolved };
+  });
+
+  const graph = buildEmergingConstellations(items);
+  state.lastConstellationGraph = graph;
+  dom.sheetContent.dataset.constSig = buildConstellationSig(graph);
+
+  const slotButtons = [
+    ['live', 'Ao Vivo'],
+    ['past', '⏮ Passado'],
+    ['present', '⏺ Presente'],
+    ['future', '⏭ Futuro'],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button class="chip ${slot === id ? 'selected' : ''}" data-cslot="${id}">${label}</button>`
+    )
+    .join('');
+
+  const countChips = NODE_COUNT_OPTIONS
+    .map(
+      (cnt) =>
+        `<button class="chip ${state.castNodeCount === cnt ? 'selected' : ''}" data-castcnt2="${cnt}">${cnt}</button>`
+    )
+    .join('');
+
+  const constCardsHtml =
+    graph.constellations.length === 0
+      ? `<div class="empty-state">Nenhuma constelação formada ainda neste instante — os nodos estão além do alcance mútuo de suas células. Aguarde a deriva gravitacional ou aumente o número de nodos (ex.: 12, 18 ou 24).</div>`
+      : graph.constellations
+          .map((c) => {
+            const membersHtml = c.nodes
+              .map((nIdx) => {
+                const it = items[nIdx];
+                const r = graph.nodeReaches[nIdx].radius;
+                return `<button class="member-chip" data-jumpnode="${nIdx}">
+                  N#${nIdx + 1} · ${escapeHtml(it.resolved.layers[0].cell.shortName)} › ${escapeHtml(it.resolved.layers[4].cell.shortName)} <span style="color:#94a3b8;font-weight:600">(R${r})</span>
+                </button>`;
+              })
+              .join('');
+
+            const edgesHtml = c.edges
+              .map(
+                (e) => `<div class="edge-row">
+                  <span><strong>N#${e.a + 1} ↔ N#${e.b + 1}</strong> · d=${e.dist} / alc=${e.effectiveReach} · ${escapeHtml(e.affinity.reason)}</span>
+                  <span class="edge-kind edge-${e.affinity.kind}">${escapeHtml(e.affinity.kind)}</span>
+                </div>`
+              )
+              .join('');
+
+            const memberResList = c.nodes.map(i => items[i].resolved);
+            const cInterp = interpretConstellation(memberResList);
+
+            return `<div class="const-group-card" style="border-left:3px solid ${c.color}">
+              <div class="const-group-head">
+                <span class="const-group-title">
+                  <span class="const-color-bar" style="background:${c.color}"></span>
+                  Constelação #${c.id} (${c.nodes.length} nodos)
+                </span>
+                <span class="tag" style="padding:2px 7px;font-size:10px">${escapeHtml(c.dominantElement)} · ${escapeHtml(c.dominantTria)}</span>
+              </div>
+              <p class="section-body" style="font-size:11.5px;color:#cbd5e1">${escapeHtml(cInterp.overview)}</p>
+              <div class="member-chips">${membersHtml}</div>
+              <div class="edge-list">${edgesHtml}</div>
+            </div>`;
+          })
+          .join('');
+
+  const isolatedHtml =
+    graph.isolated.length > 0
+      ? `<div class="section-card">
+          <div class="section-head">
+            <span class="section-title">Estrelas Isoladas (${graph.isolated.length}) — Forças Autônomas</span>
+          </div>
+          <p class="section-body" style="font-size:11.5px;color:#94a3b8;margin-bottom:6px">
+            Nodos cujo alcance hierárquico não cruzou nenhum vizinho neste marco — atuam como forças independentes na leitura:
+          </p>
+          <div class="member-chips">
+            ${graph.isolated
+              .map((nIdx) => {
+                const it = items[nIdx];
+                const r = graph.nodeReaches[nIdx].radius;
+                return `<button class="member-chip" data-jumpnode="${nIdx}">
+                  ✦ N#${nIdx + 1} · ${escapeHtml(it.resolved.layers[0].cell.shortName)} › ${escapeHtml(it.resolved.layers[4].cell.shortName)} <span style="color:#94a3b8">(R${r})</span>
+                </button>`;
+              })
+              .join('')}
+          </div>
+        </div>`
+      : '';
+
+  dom.sheetContent.innerHTML = `
+    <div class="constellation-overview">
+      <strong>Constelações Emergentes (${sim.nodes.length} nodos):</strong>
+      ${graph.constellations.length} constelação(ões) formada(s) · ${graph.edges.length} elo(s) passo-a-passo · ${graph.isolated.length} estrela(s) isolada(s).
+    </div>
+
+    <div class="node-controls" style="margin-bottom:8px">
+      <span class="filter-label">Marco 3D</span>
+      ${slotButtons}
+    </div>
+
+    ${constCardsHtml}
+    ${isolatedHtml}
+
+    <div class="section-card">
+      <div class="section-head"><span class="section-title">Lançar em Múltiplos de 3 (6 a 30 nodos)</span></div>
+      <div class="node-controls" style="margin-bottom:0">${countChips}</div>
+    </div>
+  `;
+
+  dom.sheetContent.querySelectorAll('[data-cslot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.castConstellationSlot = btn.dataset.cslot;
+      scene3d.setConstellationMode(state.castConstellationSlot);
+      renderCastConstellationTab(ctx);
+    });
+  });
+
+  dom.sheetContent.querySelectorAll('[data-jumpnode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.jumpnode);
+      state.selectedCastNodeIdx = idx;
+      state.castTab = 'nodo';
+      scene3d.highlightCastNode(idx);
+      actions.renderTabs();
+      actions.renderSheetContent();
+    });
+  });
+
+  dom.sheetContent.querySelectorAll('[data-castcnt2]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.castNodeCount = Number(btn.dataset.castcnt2);
+      actions.launchNewCast();
+    });
+  });
+}

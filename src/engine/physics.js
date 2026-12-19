@@ -212,6 +212,7 @@ export function createCastSimulation(count = 6) {
       exclusionCount: 0,
 
       trail: [{ x, y, z }],
+      trailVersion: 0,
     };
   });
 
@@ -514,6 +515,7 @@ export function stepCastSimulation(sim, rawDt) {
     if (moveDist >= 10) {
       node.trail.push({ x: node.pos.x, y: node.pos.y, z: node.pos.z });
       if (node.trail.length > 200) node.trail.shift();
+      node.trailVersion++;
     }
   }
 }

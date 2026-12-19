@@ -10,6 +10,8 @@ import { buildEmergingConstellations } from './constellation.js';
 
 const CAST_HALF_WORLD = 4.2; // [-900, +900] -> [-4.2, +4.2] no mundo 3D
 const CAST_SCALE = CAST_HALF_WORLD / HALF_SPAN;
+const MAX_TRAIL_POINTS = 200;
+const MAX_CONSTELLATION_EDGES = 128;
 
 const NODE_PALETTE = [
   0x38bdf8, 0xfbbf24, 0xf472b6, 0x34d399, 0xc084fc,
@@ -52,6 +54,7 @@ export class OracleScene3D {
     this._lastClock = performance.now();
     this._lastTelemetryPush = 0;
     this._lastConstellationPush = 0;
+    this._tmpColor = new THREE.Color();
 
     this._initThree();
     this._buildCastEnvironment();
@@ -164,6 +167,7 @@ export class OracleScene3D {
     // 1) Moldura externa do Supercubo
     const outerGeo = new THREE.BoxGeometry(span, span, span);
     const outerEdges = new THREE.EdgesGeometry(outerGeo);
+    outerGeo.dispose();
     const outerMat = new THREE.LineBasicMaterial({
       color: 0x818cf8,
       transparent: true,
@@ -266,6 +270,7 @@ export class OracleScene3D {
     // Dodecaedro (20 vértices) dentro/ao redor do núcleo
     const dodecaGeo = new THREE.DodecahedronGeometry(0.68, 0);
     const dodecaEdges = new THREE.EdgesGeometry(dodecaGeo);
+    dodecaGeo.dispose();
     const dodecaMat = new THREE.LineBasicMaterial({
       color: 0xe879f9,
       transparent: true,
@@ -380,14 +385,24 @@ export class OracleScene3D {
   }
 
   _clearGroup(group) {
+    const disposedGeos = new Set();
+    const disposedMats = new Set();
     while (group.children.length > 0) {
       const obj = group.children[0];
       group.remove(obj);
       obj.traverse?.((child) => {
-        if (child.geometry) child.geometry.dispose();
+        if (child.geometry && !disposedGeos.has(child.geometry)) {
+          disposedGeos.add(child.geometry);
+          child.geometry.dispose();
+        }
         if (child.material) {
-          if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
-          else child.material.dispose();
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const m of mats) {
+            if (m && !disposedMats.has(m)) {
+              disposedMats.add(m);
+              m.dispose();
+            }
+          }
         }
       });
     }
@@ -478,6 +493,7 @@ export class OracleScene3D {
 
     const selGeo = new THREE.BoxGeometry(cubeSize * 1.12, cubeSize * 1.12, cubeSize * 1.12);
     const selEdges = new THREE.EdgesGeometry(selGeo);
+    selGeo.dispose();
     const selMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.98 });
     this.selectionBox = new THREE.LineSegments(selEdges, selMat);
     this.selectionBox.visible = false;
@@ -485,6 +501,7 @@ export class OracleScene3D {
 
     const frameGeo = new THREE.BoxGeometry(totalCompactSpan + 0.35, totalCompactSpan + 0.35, totalCompactSpan + 0.35);
     const frameEdges = new THREE.EdgesGeometry(frameGeo);
+    frameGeo.dispose();
     const frameColor = options.rootColor ? new THREE.Color(options.rootColor) : new THREE.Color(0x6366f1);
     const frameMat = new THREE.LineBasicMaterial({
       color: frameColor,
@@ -497,6 +514,7 @@ export class OracleScene3D {
     if (options.parentColor && options.parentColor !== options.rootColor) {
       const pGeo = new THREE.BoxGeometry(totalCompactSpan + 0.58, totalCompactSpan + 0.58, totalCompactSpan + 0.58);
       const pEdges = new THREE.EdgesGeometry(pGeo);
+      pGeo.dispose();
       const pMat = new THREE.LineBasicMaterial({
         color: new THREE.Color(options.parentColor),
         transparent: true,
@@ -596,16 +614,27 @@ export class OracleScene3D {
     const orbGeo = new THREE.SphereGeometry(0.055, 14, 14);
     const haloGeo = new THREE.SphereGeometry(0.115, 12, 12);
     const hitGeo = new THREE.SphereGeometry(0.52, 10, 10);
-    const cellBoxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.24, 0.24, 0.24));
+    const cellBoxBase = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+    const cellBoxGeo = new THREE.EdgesGeometry(cellBoxBase);
+    cellBoxBase.dispose();
     const pastGeo = new THREE.TetrahedronGeometry(0.095, 0);
-    const presentGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.20, 0.20, 0.20));
+    const presentBoxBase = new THREE.BoxGeometry(0.20, 0.20, 0.20);
+    const presentGeo = new THREE.EdgesGeometry(presentBoxBase);
+    presentBoxBase.dispose();
     const futureGeo = new THREE.OctahedronGeometry(0.12, 0);
+
+    // Materiais compartilhados entre todos os nodos (reduz alocações e estado WebGL)
+    const sharedOrbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const sharedHitMat = new THREE.MeshBasicMaterial({ visible: false });
+    const sharedPastMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, wireframe: true, transparent: true, opacity: 0.9 });
+    const sharedPresentMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95 });
+    const sharedFutureMat = new THREE.MeshBasicMaterial({ color: 0xe879f9, wireframe: true, transparent: true, opacity: 0.95 });
 
     sim.nodes.forEach((node, idx) => {
       const colorHex = NODE_PALETTE[idx % NODE_PALETTE.length];
 
       // Ponto mínimo do nodo + halo sutil + caixa do bloco indivisível atual (maior que o nodo)
-      const mesh = new THREE.Mesh(orbGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      const mesh = new THREE.Mesh(orbGeo, sharedOrbMat);
       const haloMat = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
@@ -621,7 +650,7 @@ export class OracleScene3D {
       );
       mesh.add(cellWire);
 
-      const hitMesh = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ visible: false }));
+      const hitMesh = new THREE.Mesh(hitGeo, sharedHitMat);
       hitMesh.userData.nodeIndex = idx;
       mesh.add(hitMesh);
 
@@ -632,14 +661,20 @@ export class OracleScene3D {
       );
       this.castDynamicGroup.add(mesh);
 
-      // Rastro 3D da trajetória
+      // Rastro 3D da trajetória com buffer pré-alocado (zero alocação por frame)
+      const trailPositions = new Float32Array(MAX_TRAIL_POINTS * 3);
       const trailGeo = new THREE.BufferGeometry();
+      const trailPosAttr = new THREE.BufferAttribute(trailPositions, 3);
+      trailPosAttr.setUsage(THREE.DynamicDrawUsage);
+      trailGeo.setAttribute('position', trailPosAttr);
+      trailGeo.setDrawRange(0, 0);
       const trailMat = new THREE.LineBasicMaterial({
         color: colorHex,
         transparent: true,
         opacity: 0.68,
       });
       const trailLine = new THREE.Line(trailGeo, trailMat);
+      trailLine.frustumCulled = false;
       this.castDynamicGroup.add(trailLine);
 
       // Raio de lançamento inicial do dodecaedro
@@ -656,24 +691,15 @@ export class OracleScene3D {
       this.castDynamicGroup.add(launchRay);
 
       // 3 Marcadores Temporais: Passado (+50%), Presente (0%), Futuro (-50% ou Órbita Estável)
-      const pastMarker = new THREE.Mesh(
-        pastGeo,
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24, wireframe: true, transparent: true, opacity: 0.9 })
-      );
+      const pastMarker = new THREE.Mesh(pastGeo, sharedPastMat);
       pastMarker.visible = false;
       this.castDynamicGroup.add(pastMarker);
 
-      const presentMarker = new THREE.LineSegments(
-        presentGeo,
-        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95 })
-      );
+      const presentMarker = new THREE.LineSegments(presentGeo, sharedPresentMat);
       presentMarker.visible = false;
       this.castDynamicGroup.add(presentMarker);
 
-      const futureMarker = new THREE.Mesh(
-        futureGeo,
-        new THREE.MeshBasicMaterial({ color: 0xe879f9, wireframe: true, transparent: true, opacity: 0.95 })
-      );
+      const futureMarker = new THREE.Mesh(futureGeo, sharedFutureMat);
       futureMarker.visible = false;
       this.castDynamicGroup.add(futureMarker);
 
@@ -686,6 +712,9 @@ export class OracleScene3D {
         cellWire,
         hitMesh,
         trailLine,
+        trailPositions,
+        trailPosAttr,
+        lastTrailVersion: -1,
         launchRay,
         pastMarker,
         presentMarker,
@@ -693,19 +722,28 @@ export class OracleScene3D {
       });
     });
 
-    // Segmentos dinâmicos de múltiplas constelações emergentes (coloridos por constelação!)
+    // Segmentos dinâmicos de múltiplas constelações emergentes com buffers pré-alocados
     const constGeo = new THREE.BufferGeometry();
+    const constPosAttr = new THREE.BufferAttribute(new Float32Array(MAX_CONSTELLATION_EDGES * 6), 3);
+    const constColAttr = new THREE.BufferAttribute(new Float32Array(MAX_CONSTELLATION_EDGES * 6), 3);
+    constPosAttr.setUsage(THREE.DynamicDrawUsage);
+    constColAttr.setUsage(THREE.DynamicDrawUsage);
+    constGeo.setAttribute('position', constPosAttr);
+    constGeo.setAttribute('color', constColAttr);
+    constGeo.setDrawRange(0, 0);
     const constMat = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
       opacity: 0.88,
     });
     this.castConstellationSegments = new THREE.LineSegments(constGeo, constMat);
+    this.castConstellationSegments.frustumCulled = false;
     this.castDynamicGroup.add(this.castConstellationSegments);
 
     // Esfera sutil de alcance de conexão do nodo selecionado
     const reachGeo = new THREE.SphereGeometry(1, 20, 14);
     const reachEdges = new THREE.EdgesGeometry(reachGeo, 20);
+    reachGeo.dispose();
     const reachMat = new THREE.LineBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
@@ -738,11 +776,13 @@ export class OracleScene3D {
     const graph = buildEmergingConstellations(items);
     this.lastConstellationGraph = graph;
 
-    // Atualiza geometria LineSegments com cor própria para cada constelação emergente
-    const edgeCount = graph.edges.length;
-    const posArr = new Float32Array(edgeCount * 6);
-    const colArr = new Float32Array(edgeCount * 6);
-    const tmpCol = new THREE.Color();
+    // Atualiza geometria LineSegments in-place (sem alocar novos Float32Array a cada tick)
+    const edgeCount = Math.min(graph.edges.length, MAX_CONSTELLATION_EDGES);
+    const posAttr = this.castConstellationSegments.geometry.getAttribute('position');
+    const colAttr = this.castConstellationSegments.geometry.getAttribute('color');
+    const posArr = posAttr.array;
+    const colArr = colAttr.array;
+    const tmpCol = this._tmpColor;
 
     for (let i = 0; i < edgeCount; i++) {
       const e = graph.edges[i];
@@ -765,9 +805,9 @@ export class OracleScene3D {
       colArr[off + 5] = tmpCol.b;
     }
 
-    this.castConstellationSegments.geometry.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-    this.castConstellationSegments.geometry.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
-    this.castConstellationSegments.geometry.computeBoundingSphere();
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    this.castConstellationSegments.geometry.setDrawRange(0, edgeCount * 2);
 
     // Atualiza esfera de alcance do nodo selecionado
     if (this.castReachSphere && this.selectedCastNodeIdx !== null) {
@@ -881,16 +921,18 @@ export class OracleScene3D {
           vis.halo.scale.setScalar(1 + Math.sin(t * 4.5 + idx) * 0.16);
           vis.cellWire.rotation.y = t * 0.9 + idx;
 
-          // Atualiza rastro 3D
-          if (node.trail.length >= 2) {
-            const arr = new Float32Array(node.trail.length * 3);
-            for (let i = 0; i < node.trail.length; i++) {
+          // Atualiza rastro 3D in-place apenas quando um novo ponto foi adicionado
+          if (vis.lastTrailVersion !== node.trailVersion && node.trail.length >= 2) {
+            vis.lastTrailVersion = node.trailVersion;
+            const len = Math.min(node.trail.length, MAX_TRAIL_POINTS);
+            const arr = vis.trailPositions;
+            for (let i = 0; i < len; i++) {
               arr[i * 3] = node.trail[i].x * CAST_SCALE;
               arr[i * 3 + 1] = node.trail[i].y * CAST_SCALE;
               arr[i * 3 + 2] = node.trail[i].z * CAST_SCALE;
             }
-            vis.trailLine.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-            vis.trailLine.geometry.computeBoundingSphere();
+            vis.trailPosAttr.needsUpdate = true;
+            vis.trailLine.geometry.setDrawRange(0, len);
           }
 
           vis.launchRay.material.opacity = Math.max(0.06, 0.50 - node.age * 0.25);

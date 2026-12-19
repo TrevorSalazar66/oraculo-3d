@@ -9,7 +9,7 @@ export const BLOCK_SIZES = BLOCKS.map(b => b.size); // [3, 4, 5, 5, 6]
 export const SUPERCUBE_EDGE = BLOCK_SIZES.reduce((a, b) => a * b, 1); // 1800
 export const SUPERCUBE_VOLUME = SUPERCUBE_EDGE ** 3; // 5_832_000_000
 
-// Índice rápido (x,y,z) -> cell por nível
+// Índice rápido (x,y,z) -> cell por nível (Map legado + grade flat O(1) sem alocação de strings)
 export const CELL_MAPS = BLOCKS.map(block => {
   const map = new Map();
   for (const c of block.cells) {
@@ -18,8 +18,19 @@ export const CELL_MAPS = BLOCKS.map(block => {
   return map;
 });
 
+const CELL_GRIDS = BLOCKS.map(block => {
+  const N = block.size;
+  const grid = new Array(N * N * N);
+  for (const c of block.cells) {
+    grid[(c.y * N + c.z) * N + c.x] = c;
+  }
+  return grid;
+});
+
 export function getCellAt(levelIndex, x, y, z) {
-  return CELL_MAPS[levelIndex].get(`${x},${y},${z}`);
+  const N = BLOCK_SIZES[levelIndex];
+  if (x < 0 || x >= N || y < 0 || y >= N || z < 0 || z >= N) return undefined;
+  return CELL_GRIDS[levelIndex][(y * N + z) * N + x];
 }
 
 /**
@@ -76,28 +87,50 @@ export function resolveNormalizedPoint(u, v, w) {
   };
 }
 
+// Índice pré-normalizado para busca instantânea nas 557 entradas sem re-normalizar a cada tecla
+const normalizeText = (str) =>
+  str.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+const SEARCH_INDEX = [];
+BLOCKS.forEach((block, levelIndex) => {
+  for (const cell of block.cells) {
+    SEARCH_INDEX.push({
+      levelIndex,
+      level: block.level,
+      blockTitle: block.shortTitle,
+      cell,
+      normName: normalizeText(cell.name),
+      normCat: normalizeText(`${cell.category} ${cell.subgroup}`),
+      normDesc: normalizeText(cell.description),
+    });
+  }
+});
+
 /**
  * Busca global por texto em todas as 557 entradas dos 5 blocos
  */
 export function searchAllCatalog(query) {
-  const q = query.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const q = normalizeText(query.trim());
   if (!q) return [];
+  const qSpace = `${q} `;
   const scored = [];
-  BLOCKS.forEach((block, levelIndex) => {
-    for (const cell of block.cells) {
-      const normName = cell.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const normCat = `${cell.category} ${cell.subgroup}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const normDesc = cell.description.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      let score = 0;
-      if (normName === q || normName.startsWith(q + ' ') || normName.startsWith(q)) score = 100;
-      else if (normName.includes(q)) score = 70;
-      else if (normCat.includes(q)) score = 40;
-      else if (normDesc.includes(q)) score = 15;
-      if (score > 0) {
-        scored.push({ score, levelIndex, level: block.level, blockTitle: block.shortTitle, cell });
-      }
+  for (let i = 0; i < SEARCH_INDEX.length; i++) {
+    const entry = SEARCH_INDEX[i];
+    let score = 0;
+    if (entry.normName === q || entry.normName.startsWith(qSpace) || entry.normName.startsWith(q)) score = 100;
+    else if (entry.normName.includes(q)) score = 70;
+    else if (entry.normCat.includes(q)) score = 40;
+    else if (entry.normDesc.includes(q)) score = 15;
+    if (score > 0) {
+      scored.push({
+        score,
+        levelIndex: entry.levelIndex,
+        level: entry.level,
+        blockTitle: entry.blockTitle,
+        cell: entry.cell,
+      });
     }
-  });
+  }
   scored.sort((a, b) => b.score - a.score || a.levelIndex - b.levelIndex);
   return scored.slice(0, 40);
 }
