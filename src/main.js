@@ -3,7 +3,6 @@ import {
   SUPERCUBE_EDGE,
   SUPERCUBE_VOLUME,
   getCellAt,
-  resolveNormalizedPoint,
   searchAllCatalog,
 } from './data/index.js';
 import { OracleScene3D } from './engine/scene3d.js';
@@ -12,21 +11,39 @@ import {
   interpretConstellation,
   interpretPath,
 } from './engine/interpreter.js';
+import {
+  CORE_GRAVITY,
+  createCastSimulation,
+} from './engine/physics.js';
+
+const NODE_DOT_COLORS = [
+  '#38bdf8', '#fbbf24', '#f472b6', '#34d399', '#c084fc',
+  '#fb923c', '#2dd4bf', '#a3e635', '#f87171', '#818cf8',
+];
 
 const state = {
-  levelIndex: 0, // 0..4 (Bloco 1..5)
-  path: [], // células escolhidas nos níveis pais [cellB1, cellB2, ...]
+  mode: 'explore', // 'explore' | 'cast'
+  // Estado Modo Explorar
+  levelIndex: 0,
+  path: [],
   selectedCell: null,
   activeFloor: null,
   activeCategory: null,
   filtersOpen: false,
-  sheetExpanded: false,
-  activeTab: 'bloco', // 'bloco' | 'constelacao' | 'buscar'
+  exploreTab: 'bloco', // 'bloco' | 'buscar'
   explosion: 0.25,
-  nodeCount: 5,
-  firedNodes: [],
-  selectedNodeIdx: null,
   searchQuery: '',
+
+  // Estado Modo Tiragem (Supercubo 1.800³)
+  castNodeCount: 5,
+  castSim: null,
+  selectedCastNodeIdx: 0,
+  castReadingSource: 'current', // 'current' (órbita/ao vivo) | 'apogee' (ponto de parada)
+  castTab: 'nodo', // 'nodo' | 'constelacao'
+  showVectors: false,
+
+  // Gaveta compartilhada
+  sheetExpanded: false,
 };
 
 // Elementos DOM
@@ -34,33 +51,42 @@ const canvas = document.getElementById('scene-canvas');
 const brandBadge = document.getElementById('brand-badge');
 const breadcrumbBar = document.getElementById('breadcrumb-bar');
 const contextStrip = document.getElementById('context-strip');
+const castHud = document.getElementById('cast-hud');
 const filterDrawer = document.getElementById('filter-drawer');
 const floorRow = document.getElementById('floor-row');
 const catRow = document.getElementById('cat-row');
 const filterToggleBtn = document.getElementById('filter-toggle-btn');
-const fireBtn = document.getElementById('fire-btn');
+const modeToggleBtn = document.getElementById('mode-toggle-btn');
 const resetCamBtn = document.getElementById('reset-cam-btn');
+const castLaunchBtn = document.getElementById('cast-launch-btn');
+const castPauseBtn = document.getElementById('cast-pause-btn');
+const castSpeedBtn = document.getElementById('cast-speed-btn');
+const castVectorsBtn = document.getElementById('cast-vectors-btn');
 const explosionBar = document.getElementById('explosion-bar');
 const explosionSlider = document.getElementById('explosion-slider');
 const explosionVal = document.getElementById('explosion-val');
 const bottomSheet = document.getElementById('bottom-sheet');
 const sheetHandle = document.getElementById('sheet-handle');
+const sheetTabs = document.getElementById('sheet-tabs');
 const sheetContent = document.getElementById('sheet-content');
-const tabButtons = Array.from(document.querySelectorAll('.sheet-tab'));
 
 const scene3d = new OracleScene3D(canvas, {
   onSelectCell: (cell) => {
     state.selectedCell = cell;
-    state.activeTab = 'bloco';
+    state.exploreTab = 'bloco';
     renderTabs();
     renderSheetContent();
   },
   onSelectNode: (idx) => {
-    state.selectedNodeIdx = idx;
-    state.activeTab = 'constelacao';
-    setSheetExpanded(true);
+    state.selectedCastNodeIdx = idx;
+    state.castTab = 'nodo';
     renderTabs();
     renderSheetContent();
+  },
+  onCastTick: () => {
+    if (state.mode === 'cast') {
+      updateCastLiveUI();
+    }
   },
 });
 
@@ -73,6 +99,64 @@ function currentChain() {
   return state.selectedCell ? [...parents, state.selectedCell] : parents;
 }
 
+// ===== ALTERNÂNCIA DE MODOS: EXPLORAR vs TIRAGEM =====
+function setAppMode(mode) {
+  state.mode = mode;
+  const isCast = mode === 'cast';
+
+  scene3d.setMode(mode);
+
+  // Alterna visibilidade de controles exclusivos de cada modo
+  filterToggleBtn.classList.toggle('hidden', isCast);
+  breadcrumbBar.classList.toggle('hidden', isCast);
+  explosionBar.classList.toggle('hidden', isCast);
+  castHud.classList.toggle('hidden', !isCast);
+
+  if (isCast) {
+    filterDrawer.classList.add('hidden');
+    contextStrip.classList.add('hidden');
+    modeToggleBtn.textContent = '⊞ Explorar';
+    modeToggleBtn.classList.remove('primary');
+    modeToggleBtn.classList.add('active');
+    brandBadge.textContent = '1.800³ · G=100';
+
+    // Inicia automaticamente um lançamento se ainda não houver tiragem ativa
+    if (!state.castSim) {
+      launchNewCast();
+    } else {
+      setSheetExpanded(false);
+      renderTabs();
+      renderSheetContent();
+    }
+  } else {
+    modeToggleBtn.textContent = '✦ Tiragem';
+    modeToggleBtn.classList.add('primary');
+    modeToggleBtn.classList.remove('active');
+    brandBadge.textContent = `B${currentBlock().level} · ${currentBlock().size}³`;
+    renderContextStrip();
+    renderTabs();
+    renderSheetContent();
+  }
+}
+
+function launchNewCast() {
+  const sim = createCastSimulation(state.castNodeCount);
+  state.castSim = sim;
+  state.selectedCastNodeIdx = 0;
+  state.castReadingSource = 'current';
+  state.castTab = 'nodo';
+
+  scene3d.startCastSimulation(sim);
+  castPauseBtn.textContent = '⏸ Pausar';
+  castSpeedBtn.textContent = '1× Vel';
+
+  // Deixa gaveta recolhida para o usuário assistir à animação 3D do lançamento e órbita!
+  setSheetExpanded(false);
+  renderTabs();
+  renderSheetContent();
+}
+
+// ===== MODO EXPLORAR =====
 function loadCurrentLevel(options = {}) {
   const block = currentBlock();
   state.activeFloor = null;
@@ -88,14 +172,15 @@ function loadCurrentLevel(options = {}) {
   });
   scene3d.setExplosion(state.explosion);
 
-  // Seleciona célula alvo ou centro por padrão
   const targetCell =
     options.focusCell ||
     (block.level === 1 ? getCellAt(0, 1, 1, 1) : block.cells[0]);
   state.selectedCell = targetCell;
   scene3d.selectCell(targetCell.id);
 
-  brandBadge.textContent = `B${block.level} · ${block.size}³`;
+  if (state.mode === 'explore') {
+    brandBadge.textContent = `B${block.level} · ${block.size}³`;
+  }
   renderBreadcrumb();
   renderContextStrip();
   renderFilters();
@@ -104,8 +189,8 @@ function loadCurrentLevel(options = {}) {
 }
 
 function enterSelectedBlock() {
-  if (!state.selectedCell) return;
-  if (state.levelIndex >= BLOCKS.length - 1) return;
+  if (state.mode !== 'explore') return;
+  if (!state.selectedCell || state.levelIndex >= BLOCKS.length - 1) return;
 
   state.path = state.path.slice(0, state.levelIndex);
   state.path.push(state.selectedCell);
@@ -139,9 +224,7 @@ function renderBreadcrumb() {
     parts.push(
       `<button class="crumb-btn ${isCurrent ? 'current' : ''}" data-lvl="${i}">${escapeHtml(label)}</button>`
     );
-    if (i < state.levelIndex) {
-      parts.push('<span class="crumb-sep">›</span>');
-    }
+    if (i < state.levelIndex) parts.push('<span class="crumb-sep">›</span>');
   }
   breadcrumbBar.innerHTML = parts.join('');
   breadcrumbBar.querySelectorAll('.crumb-btn').forEach((btn) => {
@@ -153,16 +236,14 @@ function renderBreadcrumb() {
 }
 
 function renderContextStrip() {
-  if (state.levelIndex === 0) {
+  if (state.mode !== 'explore' || state.levelIndex === 0) {
     contextStrip.classList.add('hidden');
     contextStrip.innerHTML = '';
     return;
   }
-
   const root = state.path[0];
   const trail = state.path.slice(0, state.levelIndex).map(c => c.shortName).join(' › ');
   const totalInst = INSTANCE_COUNTS[state.levelIndex].toLocaleString('pt-BR');
-
   contextStrip.classList.remove('hidden');
   contextStrip.innerHTML = `
     <div class="context-left">
@@ -175,21 +256,18 @@ function renderContextStrip() {
 
 function renderFilters() {
   const block = currentBlock();
-
   const floorChips = [
     `<button class="chip ${state.activeFloor === null ? 'selected' : ''}" data-floor="all">Todos (${block.size})</button>`,
   ];
   for (let y = block.size - 1; y >= 0; y--) {
-    const label = block.floorNames[y] || `Andar ${y}`;
     floorChips.push(
-      `<button class="chip ${state.activeFloor === y ? 'selected' : ''}" data-floor="${y}">${escapeHtml(label)}</button>`
+      `<button class="chip ${state.activeFloor === y ? 'selected' : ''}" data-floor="${y}">${escapeHtml(block.floorNames[y] || `Andar ${y}`)}</button>`
     );
   }
   floorRow.innerHTML = `<span class="filter-label">Andar</span>${floorChips.join('')}`;
   floorRow.querySelectorAll('.chip').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const val = btn.dataset.floor === 'all' ? null : Number(btn.dataset.floor);
-      state.activeFloor = val;
+      state.activeFloor = btn.dataset.floor === 'all' ? null : Number(btn.dataset.floor);
       applyFilters();
     });
   });
@@ -207,31 +285,46 @@ function renderFilters() {
   catRow.innerHTML = `<span class="filter-label">Grupo</span>${catChips.join('')}`;
   catRow.querySelectorAll('.chip').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const val = btn.dataset.cat === 'all' ? null : btn.dataset.cat;
-      state.activeCategory = val;
+      state.activeCategory = btn.dataset.cat === 'all' ? null : btn.dataset.cat;
       applyFilters();
     });
   });
 }
 
 function applyFilters() {
-  scene3d.setFilters({
-    floor: state.activeFloor,
-    category: state.activeCategory,
-  });
+  scene3d.setFilters({ floor: state.activeFloor, category: state.activeCategory });
   renderFilters();
 }
 
 function renderTabs() {
-  tabButtons.forEach((btn) => {
-    const t = btn.dataset.tab;
-    btn.classList.toggle('active', t === state.activeTab);
-    if (t === 'constelacao') {
-      btn.textContent = state.firedNodes.length
-        ? `Constelação (${state.firedNodes.length})`
-        : 'Constelação';
-    }
-  });
+  if (state.mode === 'explore') {
+    sheetTabs.innerHTML = `
+      <button class="sheet-tab ${state.exploreTab === 'bloco' ? 'active' : ''}" data-tab="bloco">Bloco</button>
+      <button class="sheet-tab ${state.exploreTab === 'buscar' ? 'active' : ''}" data-tab="buscar">Buscar (557)</button>
+    `;
+    sheetTabs.querySelectorAll('.sheet-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.exploreTab = btn.dataset.tab;
+        if (state.exploreTab === 'buscar') setSheetExpanded(true);
+        renderTabs();
+        renderSheetContent();
+      });
+    });
+  } else {
+    const nCount = state.castSim ? state.castSim.nodes.length : state.castNodeCount;
+    sheetTabs.innerHTML = `
+      <button class="sheet-tab ${state.castTab === 'nodo' ? 'active' : ''}" data-tab="nodo">Nodo & Telemetria</button>
+      <button class="sheet-tab ${state.castTab === 'constelacao' ? 'active' : ''}" data-tab="constelacao">Constelação (${nCount})</button>
+    `;
+    sheetTabs.querySelectorAll('.sheet-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.castTab = btn.dataset.tab;
+        if (state.castTab === 'constelacao') setSheetExpanded(true);
+        renderTabs();
+        renderSheetContent();
+      });
+    });
+  }
 }
 
 function computePartialGlobalCoord() {
@@ -253,15 +346,16 @@ function computePartialGlobalCoord() {
 }
 
 function renderSheetContent() {
-  if (state.activeTab === 'bloco') {
-    renderBlocoTab();
-  } else if (state.activeTab === 'constelacao') {
-    renderConstelacaoTab();
+  if (state.mode === 'explore') {
+    if (state.exploreTab === 'bloco') renderBlocoTab();
+    else renderBuscarTab();
   } else {
-    renderBuscarTab();
+    if (state.castTab === 'nodo') renderCastNodeTab();
+    else renderCastConstellationTab();
   }
 }
 
+// ===== RENDER GAVETA: MODO EXPLORAR =====
 function renderBlocoTab() {
   const block = currentBlock();
   const cell = state.selectedCell;
@@ -298,7 +392,6 @@ function renderBlocoTab() {
     })
     .join('');
 
-  // Seletor para testar a MESMA célula sob outro Clima-Raiz (B1) quando em B2..B5
   const rootSwitcherHtml =
     state.levelIndex > 0
       ? `<div class="section-card">
@@ -338,7 +431,6 @@ function renderBlocoTab() {
       <span style="font-family:monospace;font-size:10px;color:#c7d2fe">(${gCoord.x},${gCoord.y},${gCoord.z})</span>
     </div>
 
-    <!-- 1) SIGNO PURO ATRIBUÍDO -->
     <div class="section-card">
       <div class="section-head">
         <span class="section-title">Signo Puro Atribuído</span>
@@ -347,7 +439,6 @@ function renderBlocoTab() {
       <p class="section-body">${escapeHtml(pure.description)}</p>
     </div>
 
-    <!-- 2) LEITURA SOBREPOSTA PELO CAMINHO -->
     <div class="section-card">
       <div class="section-head">
         <span class="section-title">${state.levelIndex === 0 ? 'Campo Gerado por Este Clima-Raiz' : 'Camadas Sobrepostas pelo Caminho'}</span>
@@ -358,63 +449,36 @@ function renderBlocoTab() {
       ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
     </div>
 
-    <!-- 3) POSSIBILIDADES DE INTERPRETAÇÃO -->
     <div class="section-card">
       <div class="section-head">
         <span class="section-title">Possibilidades de Interpretação</span>
       </div>
       <div class="poss-list">
-        <div class="poss-item flow">
-          <span class="poss-label">Em Fluxo / Alinhamento</span>
-          ${escapeHtml(interp.possibilities.flow)}
-        </div>
-        <div class="poss-item tension">
-          <span class="poss-label">Sob Saturação / Atrito (Sombra Emergente)</span>
-          ${escapeHtml(interp.possibilities.tension)}
-        </div>
-        <div class="poss-item action">
-          <span class="poss-label">Chave Prática / Pergunta de Leitura</span>
-          ${escapeHtml(interp.possibilities.action)}
-        </div>
+        <div class="poss-item flow"><span class="poss-label">Em Fluxo / Alinhamento</span>${escapeHtml(interp.possibilities.flow)}</div>
+        <div class="poss-item tension"><span class="poss-label">Sob Saturação / Atrito (Sombra Emergente)</span>${escapeHtml(interp.possibilities.tension)}</div>
+        <div class="poss-item action"><span class="poss-label">Chave Prática / Pergunta de Leitura</span>${escapeHtml(interp.possibilities.action)}</div>
       </div>
     </div>
 
     ${rootSwitcherHtml}
 
-    <!-- 4) PILHA DE CAMADAS ATÉ AQUI -->
     <div class="section-card">
-      <div class="section-head">
-        <span class="section-title">Pilha de Camadas deste Endereço (${chain.length}/5)</span>
-      </div>
+      <div class="section-head"><span class="section-title">Pilha de Camadas deste Endereço (${chain.length}/5)</span></div>
       <div class="stack-card">${stackHtml}</div>
     </div>
 
     ${provHtml}
 
     <div class="meta-grid">
-      <div class="meta-box">
-        <div class="meta-k">Coordenada Local (${block.size}³)</div>
-        <div class="meta-v">X:${cell.x} · Y:${cell.y} · Z:${cell.z}</div>
-      </div>
-      <div class="meta-box">
-        <div class="meta-k">Andar / Fatia</div>
-        <div class="meta-v">${escapeHtml(cell.floorName)}</div>
-      </div>
-      <div class="meta-box">
-        <div class="meta-k">Domínio Simbólico</div>
-        <div class="meta-v">${escapeHtml(pure.profile.domainLabel)}</div>
-      </div>
-      <div class="meta-box">
-        <div class="meta-k">Supercubo (1.800³)</div>
-        <div class="meta-v">${SUPERCUBE_VOLUME.toLocaleString('pt-BR')}</div>
-      </div>
+      <div class="meta-box"><div class="meta-k">Coordenada Local (${block.size}³)</div><div class="meta-v">X:${cell.x} · Y:${cell.y} · Z:${cell.z}</div></div>
+      <div class="meta-box"><div class="meta-k">Andar / Fatia</div><div class="meta-v">${escapeHtml(cell.floorName)}</div></div>
+      <div class="meta-box"><div class="meta-k">Domínio Simbólico</div><div class="meta-v">${escapeHtml(pure.profile.domainLabel)}</div></div>
+      <div class="meta-box"><div class="meta-k">Supercubo (1.800³)</div><div class="meta-v">${SUPERCUBE_VOLUME.toLocaleString('pt-BR')}</div></div>
     </div>
   `;
 
   const enterBtn = document.getElementById('enter-block-btn');
-  if (enterBtn) {
-    enterBtn.addEventListener('click', enterSelectedBlock);
-  }
+  if (enterBtn) enterBtn.addEventListener('click', enterSelectedBlock);
 
   const rootSwitcher = document.getElementById('root-switcher');
   if (rootSwitcher) {
@@ -422,186 +486,320 @@ function renderBlocoTab() {
       const newRoot = BLOCKS[0].cells.find(c => c.id === e.target.value);
       if (!newRoot) return;
       state.path[0] = newRoot;
-      const keepCell = state.selectedCell;
-      loadCurrentLevel({ focusCell: keepCell, keepCamera: true });
+      loadCurrentLevel({ focusCell: state.selectedCell, keepCamera: true });
     });
   }
 }
 
-function fireOracleNodes() {
-  const results = [];
-  for (let i = 0; i < state.nodeCount; i++) {
-    const theta = Math.random() * Math.PI * 2;
-    const cosPhi = 2 * Math.random() - 1;
-    const sinPhi = Math.sqrt(1 - cosPhi * cosPhi);
-    const r = 0.08 + Math.pow(Math.random(), 0.72) * 0.42;
-
-    const u = Math.min(0.9999, Math.max(0.0001, 0.5 + r * sinPhi * Math.cos(theta)));
-    const v = Math.min(0.9999, Math.max(0.0001, 0.5 + r * cosPhi));
-    const w = Math.min(0.9999, Math.max(0.0001, 0.5 + r * sinPhi * Math.sin(theta)));
-
-    results.push(resolveNormalizedPoint(u, v, w));
+// ===== RENDER GAVETA: MODO TIRAGEM (SUPERCUBO FÍSICO) =====
+function getResolvedForCastNode(node) {
+  if (state.castReadingSource === 'apogee' && node.apogeeResolved) {
+    return node.apogeeResolved;
   }
-
-  state.firedNodes = results;
-  state.selectedNodeIdx = 0;
-
-  if (state.levelIndex !== 0) {
-    state.levelIndex = 0;
-    state.path = [];
-    loadCurrentLevel();
-  }
-
-  if (state.explosion < 0.28) {
-    state.explosion = 0.35;
-    explosionSlider.value = String(Math.round(state.explosion * 100));
-    explosionVal.textContent = `${Math.round(state.explosion * 100)}%`;
-    scene3d.setExplosion(state.explosion);
-  }
-
-  scene3d.fireNodes(results);
-  scene3d.highlightNode(0);
-
-  state.activeTab = 'constelacao';
-  setSheetExpanded(true);
-  renderTabs();
-  renderSheetContent();
+  return node.currentResolved;
 }
 
-function travelToNode(nodeData) {
-  state.path = nodeData.layers.slice(0, 4).map(l => l.cell);
-  state.levelIndex = 4;
-  const leafCell = nodeData.layers[4].cell;
-  state.activeTab = 'bloco';
-  setSheetExpanded(true);
-  loadCurrentLevel({ focusCell: leafCell });
+function updateCastLiveUI() {
+  if (!state.castSim) return;
+  const node = state.castSim.nodes[state.selectedCastNodeIdx] || state.castSim.nodes[0];
+  if (!node) return;
+
+  // Atualiza campos de telemetria in-place (sem destruir scroll do usuário na gaveta!)
+  const elPhase = document.getElementById('live-phase');
+  const elSpeed = document.getElementById('live-speed');
+  const elRad = document.getElementById('live-radius');
+  const elDens = document.getElementById('live-density');
+  const elFace = document.getElementById('live-face');
+  const elCoord = document.getElementById('live-coord');
+  const elBrief = document.getElementById('live-brief-address');
+
+  if (!elPhase) {
+    renderSheetContent();
+    return;
+  }
+
+  elPhase.textContent = node.phaseLabel;
+  elPhase.className = `phase-badge phase-${node.phase}`;
+  if (elSpeed) elSpeed.textContent = `${Math.round(node.currentSpeed)} u/s`;
+  if (elRad) elRad.textContent = `${Math.round(node.currentRadius)} / 900`;
+  if (elDens) elDens.textContent = `ρ ${node.currentDensity.toFixed(2)}`;
+  if (elFace) elFace.textContent = `${node.currentFace.id} (${node.currentNudge.toFixed(2)})`;
+
+  const res = getResolvedForCastNode(node);
+  if (elCoord) elCoord.textContent = `(${res.globalCoord.x}, ${res.globalCoord.y}, ${res.globalCoord.z})`;
+  if (elBrief) {
+    const b1 = res.layers[0].cell.shortName;
+    const b5 = res.layers[4].cell.name;
+    elBrief.textContent = `${b1} › ${b5}`;
+  }
+
+  // Se o nodo acabou de atingir o apogeu ou o usuário está olhando posição atual em modo expandido, atualiza leitura a cada ~1s
+  if (state.sheetExpanded && state.castTab === 'nodo' && state.castReadingSource === 'current') {
+    const curKey = `${res.globalCoord.x},${res.globalCoord.y},${res.globalCoord.z}`;
+    if (sheetContent.dataset.lastKey !== curKey && Math.floor(state.castSim.time * 2) !== Number(sheetContent.dataset.lastHalfSec || -1)) {
+      sheetContent.dataset.lastKey = curKey;
+      sheetContent.dataset.lastHalfSec = String(Math.floor(state.castSim.time * 2));
+      const readingEl = document.getElementById('live-reading-container');
+      if (readingEl) {
+        readingEl.innerHTML = buildCastNodeReadingHtml(res);
+      }
+    }
+  }
 }
 
-function renderConstelacaoTab() {
-  const countChips = [3, 5, 7]
+function buildCastNodeReadingHtml(res) {
+  const chain = res.layers.map(l => l.cell);
+  const intensities = res.layers.map(l => l.intensity);
+  const interp = interpretPath(chain, intensities);
+  const chem = interp.chemistry;
+  const pure = interp.pureSign;
+
+  const layersHtml = res.layers
     .map(
-      (n) =>
-        `<button class="chip ${state.nodeCount === n ? 'selected' : ''}" data-ncount="${n}">${n} nodos</button>`
+      (l) => `<div class="layer-row">
+        <span class="layer-lvl">B${l.level}</span>
+        <span class="layer-name">${escapeHtml(l.cell.name)}</span>
+        <span class="layer-pct">${l.intensity}%</span>
+        <div class="intensity-track">
+          <div class="intensity-fill" style="width:${l.intensity}%;background:${l.cell.color}"></div>
+        </div>
+      </div>`
     )
     .join('');
 
-  const clearHtml = state.firedNodes.length
-    ? `<button class="chip" id="clear-nodes-btn">Limpar</button>`
-    : '';
+  return `
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">5 Camadas do Bloco Indivisível</span>
+        <span class="chem-badge" style="background:${chem.badgeColor}">${escapeHtml(chem.badge.split(' / ')[0])}</span>
+      </div>
+      ${layersHtml}
+    </div>
 
-  let overviewHtml = '';
-  let cardsHtml = '';
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">Signo Puro Celular (B5)</span>
+        <span class="tag" style="padding:2px 7px;font-size:10px">${escapeHtml(pure.profile.elementLabel)} · ${escapeHtml(pure.profile.triaShort)}</span>
+      </div>
+      <p class="section-body"><strong>${escapeHtml(pure.name)}:</strong> ${escapeHtml(pure.description)}</p>
+    </div>
 
-  if (state.firedNodes.length === 0) {
-    cardsHtml = `<div class="empty-state">
-      Nenhum nodo disparado ainda.<br/>
-      Toque em <strong>✦ Disparar</strong> para ejetar partículas neutras do <strong>Núcleo Gravitacional (0,0,0)</strong> e resolver o endereço simultâneo nas 5 camadas com leitura sobreposta.
-    </div>`;
-  } else {
-    const constellation = interpretConstellation(state.firedNodes);
-    overviewHtml = `<div class="constellation-overview">
-      <strong>Síntese da Constelação:</strong> ${escapeHtml(constellation.overview)}
-    </div>`;
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">Leitura Sobreposta pelo Caminho</span>
+      </div>
+      <p class="section-body" style="margin-bottom:6px">${escapeHtml(interp.layeredNarrative)}</p>
+      <p class="section-body" style="color:#cbd5e1;font-size:12px">${escapeHtml(chem.summary)}</p>
+      ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
+    </div>
 
-    cardsHtml = state.firedNodes
-      .map((node, idx) => {
-        const sel = idx === state.selectedNodeIdx;
-        const summary = constellation.nodeSummaries[idx];
-        const interp = summary.interp;
-        const chem = interp.chemistry;
+    <div class="section-card">
+      <div class="section-head"><span class="section-title">Possibilidades de Interpretação</span></div>
+      <div class="poss-list">
+        <div class="poss-item flow"><span class="poss-label">Em Fluxo / Alinhamento</span>${escapeHtml(interp.possibilities.flow)}</div>
+        <div class="poss-item tension"><span class="poss-label">Sob Saturação / Atrito</span>${escapeHtml(interp.possibilities.tension)}</div>
+        <div class="poss-item action"><span class="poss-label">Chave Prática</span>${escapeHtml(interp.possibilities.action)}</div>
+      </div>
+    </div>
+  `;
+}
 
-        const layersHtml = node.layers
-          .map((l) => {
-            return `<div class="layer-row">
-              <span class="layer-lvl">B${l.level}</span>
-              <span class="layer-name">${escapeHtml(l.cell.name)}</span>
-              <span class="layer-pct">${l.intensity}%</span>
-              <div class="intensity-track">
-                <div class="intensity-fill" style="width:${l.intensity}%;background:${l.cell.color}"></div>
-              </div>
-            </div>`;
-          })
-          .join('');
-
-        return `<div class="node-card ${sel ? 'selected' : ''}" data-nidx="${idx}">
-          <div class="node-card-head">
-            <span class="node-title">✦ Nodo #${idx + 1} · Pico B${summary.peakLayer.level} (${summary.peakLayer.intensity}%)</span>
-            <span class="chem-badge" style="background:${chem.badgeColor}">${escapeHtml(chem.badge.split(' / ')[0])}</span>
-          </div>
-          <div class="node-coord" style="margin-bottom:7px">Endereço 1.800³: (${node.globalCoord.x}, ${node.globalCoord.y}, ${node.globalCoord.z})</div>
-          ${layersHtml}
-          <details class="node-details" ${sel ? 'open' : ''}>
-            <summary>▾ Ler Síntese Sobreposta das 5 Camadas</summary>
-            <div class="node-details-body">
-              <div>${escapeHtml(interp.layeredNarrative)}</div>
-              ${interp.specialNuance ? `<div class="nuance-box" style="margin-top:2px">${escapeHtml(interp.specialNuance)}</div>` : ''}
-              <div><strong style="color:#86efac">Em fluxo:</strong> ${escapeHtml(interp.possibilities.flow)}</div>
-              <div><strong style="color:#fdba74">Sob atrito/saturação:</strong> ${escapeHtml(interp.possibilities.tension)}</div>
-              <div><strong style="color:#d8b4fe">Chave:</strong> ${escapeHtml(interp.possibilities.action)}</div>
-            </div>
-          </details>
-          <button class="travel-btn" data-travel="${idx}">Abrir Instância B5 deste Nodo (B1 → B5) →</button>
-        </div>`;
-      })
-      .join('');
+function renderCastNodeTab() {
+  if (!state.castSim) {
+    sheetContent.innerHTML = `<div class="empty-state">Toque em <strong>✦ Lançar</strong> para disparar os nodos do Núcleo Gravitacional.</div>`;
+    return;
   }
 
-  sheetContent.innerHTML = `
-    <div class="node-controls">
-      ${countChips}
-      <button class="chip selected" id="refire-nodes-btn" style="background:rgba(168,85,247,0.3);border-color:#c084fc">✦ Disparar Agora</button>
-      ${clearHtml}
-    </div>
-    ${overviewHtml}
-    ${cardsHtml}
+  const sim = state.castSim;
+  const node = sim.nodes[state.selectedCastNodeIdx] || sim.nodes[0];
+  const res = getResolvedForCastNode(node);
+
+  // Pills para alternar rapidamente entre os nodos lançados
+  const nodePills = sim.nodes
+    .map((n, i) => {
+      const col = NODE_DOT_COLORS[i % NODE_DOT_COLORS.length];
+      return `<button class="node-pill ${i === state.selectedCastNodeIdx ? 'selected' : ''}" data-cnode="${i}">
+        <span class="swatch" style="background:${col};width:8px;height:8px;border-radius:50%"></span>
+        N#${i + 1} · F${n.initialForce}
+      </button>`;
+    })
+    .join('');
+
+  // Quantidade de nodos para próximo lançamento
+  const countChips = [3, 5, 7, 10]
+    .map(
+      (cnt) =>
+        `<button class="chip ${state.castNodeCount === cnt ? 'selected' : ''}" data-castcnt="${cnt}">${cnt} nodos</button>`
+    )
+    .join('');
+
+  const apogeeDisabled = !node.apogeeReached;
+  const sourceChips = `
+    <button class="chip ${state.castReadingSource === 'current' ? 'selected' : ''}" data-src="current">Posição Atual (Órbita)</button>
+    <button class="chip ${state.castReadingSource === 'apogee' ? 'selected' : ''}" data-src="apogee" ${apogeeDisabled ? 'style="opacity:0.45"' : ''}>
+      ${node.apogeeReached ? 'Ponto de Parada (Apogeu)' : 'Aguardando Parada...'}
+    </button>
   `;
 
-  sheetContent.querySelectorAll('[data-ncount]').forEach((btn) => {
+  sheetContent.innerHTML = `
+    <div class="node-selector-strip">${nodePills}</div>
+
+    <div class="cell-header" style="margin-bottom:8px">
+      <div class="cell-title-wrap">
+        <div class="cell-kicker">
+          <span class="cell-swatch" style="background:${NODE_DOT_COLORS[node.index % NODE_DOT_COLORS.length]}"></span>
+          <span>Nodo #${node.index + 1} · Dodecaedro V#${node.vectorId}/20 · F₀=${node.initialForce}</span>
+        </div>
+        <div class="cell-title" id="live-brief-address">${escapeHtml(res.layers[0].cell.shortName)} › ${escapeHtml(res.layers[4].cell.name)}</div>
+      </div>
+      <span class="phase-badge phase-${node.phase}" id="live-phase">${escapeHtml(node.phaseLabel)}</span>
+    </div>
+
+    <div class="telemetry-grid">
+      <div class="tel-box">
+        <div class="tel-k">Velocidade</div>
+        <div class="tel-v" id="live-speed">${Math.round(node.currentSpeed)} u/s</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Dist. Núcleo (G=${CORE_GRAVITY})</div>
+        <div class="tel-v" id="live-radius">${Math.round(node.currentRadius)} / 900</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Densidade Bloco</div>
+        <div class="tel-v" id="live-density">ρ ${node.currentDensity.toFixed(2)}</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Empurrão Celular</div>
+        <div class="tel-v" id="live-face">${escapeHtml(node.currentFace.id)} (${node.currentNudge.toFixed(2)})</div>
+      </div>
+      <div class="tel-box" style="grid-column: span 2">
+        <div class="tel-k">Bloco Indivisível (Supercubo 1.800³)</div>
+        <div class="tel-v" id="live-coord" style="font-family:monospace">(${res.globalCoord.x}, ${res.globalCoord.y}, ${res.globalCoord.z})</div>
+      </div>
+    </div>
+
+    <div class="node-controls" style="margin-bottom:10px">
+      ${sourceChips}
+    </div>
+
+    <div id="live-reading-container">
+      ${buildCastNodeReadingHtml(res)}
+    </div>
+
+    <div class="section-card">
+      <div class="section-head"><span class="section-title">Configurar Próximo Lançamento (20 Vetores)</span></div>
+      <div class="node-controls" style="margin-bottom:0">${countChips}</div>
+    </div>
+  `;
+
+  sheetContent.querySelectorAll('[data-cnode]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.nodeCount = Number(btn.dataset.ncount);
-      renderConstelacaoTab();
+      state.selectedCastNodeIdx = Number(btn.dataset.cnode);
+      scene3d.highlightCastNode(state.selectedCastNodeIdx);
+      renderCastNodeTab();
     });
   });
 
-  const refireBtn = document.getElementById('refire-nodes-btn');
-  if (refireBtn) refireBtn.addEventListener('click', fireOracleNodes);
-
-  const clearBtn = document.getElementById('clear-nodes-btn');
-  if (clearBtn) {
-    clearBtn.addEventListener('click', () => {
-      state.firedNodes = [];
-      state.selectedNodeIdx = null;
-      scene3d.clearNodes();
-      renderTabs();
-      renderConstelacaoTab();
-    });
-  }
-
-  sheetContent.querySelectorAll('.node-card').forEach((card) => {
-    card.addEventListener('click', (e) => {
-      if (e.target.closest('.travel-btn') || e.target.closest('summary')) return;
-      const idx = Number(card.dataset.nidx);
-      state.selectedNodeIdx = idx;
-      scene3d.highlightNode(idx);
-      renderConstelacaoTab();
+  sheetContent.querySelectorAll('[data-src]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const s = btn.dataset.src;
+      if (s === 'apogee' && !node.apogeeReached) return;
+      state.castReadingSource = s;
+      renderCastNodeTab();
     });
   });
 
-  sheetContent.querySelectorAll('.travel-btn').forEach((btn) => {
+  sheetContent.querySelectorAll('[data-castcnt]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const idx = Number(btn.dataset.travel);
-      const node = state.firedNodes[idx];
-      if (node) travelToNode(node);
+      state.castNodeCount = Number(btn.dataset.castcnt);
+      launchNewCast();
     });
   });
 }
 
+function renderCastConstellationTab() {
+  if (!state.castSim) {
+    sheetContent.innerHTML = `<div class="empty-state">Nenhuma tiragem ativa.</div>`;
+    return;
+  }
+
+  const sim = state.castSim;
+  const resolvedList = sim.nodes.map(n => getResolvedForCastNode(n));
+  const constellation = interpretConstellation(resolvedList);
+
+  const cardsHtml = sim.nodes
+    .map((node, idx) => {
+      const res = resolvedList[idx];
+      const summary = constellation.nodeSummaries[idx];
+      const interp = summary.interp;
+      const chem = interp.chemistry;
+      const sel = idx === state.selectedCastNodeIdx;
+      const col = NODE_DOT_COLORS[idx % NODE_DOT_COLORS.length];
+
+      const layersHtml = res.layers
+        .map(
+          (l) => `<div class="layer-row">
+            <span class="layer-lvl">B${l.level}</span>
+            <span class="layer-name">${escapeHtml(l.cell.name)}</span>
+            <span class="layer-pct">${l.intensity}%</span>
+            <div class="intensity-track">
+              <div class="intensity-fill" style="width:${l.intensity}%;background:${l.cell.color}"></div>
+            </div>
+          </div>`
+        )
+        .join('');
+
+      return `<div class="node-card ${sel ? 'selected' : ''}" data-ccard="${idx}">
+        <div class="node-card-head">
+          <span class="node-title" style="display:flex;align-items:center;gap:6px">
+            <span style="width:9px;height:9px;border-radius:50%;background:${col}"></span>
+            Nodo #${idx + 1} · V#${node.vectorId} · F₀=${node.initialForce}
+          </span>
+          <span class="phase-badge phase-${node.phase}">${escapeHtml(node.phaseLabel)}</span>
+        </div>
+        <div class="node-coord" style="margin-bottom:6px">
+          ρ=${node.currentDensity.toFixed(2)} · Face ${node.currentFace.id} · (${res.globalCoord.x}, ${res.globalCoord.y}, ${res.globalCoord.z})
+        </div>
+        ${layersHtml}
+        <details class="node-details" ${sel ? 'open' : ''}>
+          <summary>▾ Ler Síntese Sobreposta (${escapeHtml(chem.badge.split(' / ')[0])})</summary>
+          <div class="node-details-body">
+            <div>${escapeHtml(interp.layeredNarrative)}</div>
+            ${interp.specialNuance ? `<div class="nuance-box" style="margin-top:2px">${escapeHtml(interp.specialNuance)}</div>` : ''}
+            <div><strong style="color:#86efac">Em fluxo:</strong> ${escapeHtml(interp.possibilities.flow)}</div>
+            <div><strong style="color:#fdba74">Sob atrito/saturação:</strong> ${escapeHtml(interp.possibilities.tension)}</div>
+          </div>
+        </details>
+      </div>`;
+    })
+    .join('');
+
+  sheetContent.innerHTML = `
+    <div class="constellation-overview">
+      <strong>Constelação Gravitacional (G=${CORE_GRAVITY} · ${sim.nodes.length} Vetores do Dodecaedro):</strong><br/>
+      ${escapeHtml(constellation.overview)}
+    </div>
+    ${cardsHtml}
+  `;
+
+  sheetContent.querySelectorAll('[data-ccard]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('summary')) return;
+      const idx = Number(card.dataset.ccard);
+      state.selectedCastNodeIdx = idx;
+      scene3d.highlightCastNode(idx);
+      renderCastConstellationTab();
+    });
+  });
+}
+
+// ===== BUSCA (MODO EXPLORAR) =====
 function renderBuscarTab() {
   const results = state.searchQuery ? searchAllCatalog(state.searchQuery) : [];
   const activeRoot = state.path[0] || (state.levelIndex === 0 ? state.selectedCell : BLOCKS[0].cells[13]);
 
   const listHtml = !state.searchQuery
-    ? `<div class="empty-state">Busque qualquer uma das <strong>557 entradas</strong> dos 5 blocos (ex.: <em>Gelo</em>, <em>Vênus</em>, <em>Isa</em>, <em>Kether</em>, <em>Oxum</em>, <em>Asmoday</em>).<br/><br/>Resultados de B2–B5 abrem preservando o contexto atual de <strong>B1: ${escapeHtml(activeRoot ? activeRoot.name : 'Núcleo')}</strong> (que você pode trocar a qualquer momento).</div>`
+    ? `<div class="empty-state">Busque qualquer uma das <strong>557 entradas</strong> dos 5 blocos (ex.: <em>Gelo</em>, <em>Vênus</em>, <em>Isa</em>, <em>Kether</em>, <em>Oxum</em>, <em>Asmoday</em>).<br/><br/>Resultados de B2–B5 abrem preservando o contexto atual de <strong>B1: ${escapeHtml(activeRoot ? activeRoot.name : 'Núcleo')}</strong>.</div>`
     : results.length === 0
       ? `<div class="empty-state">Nenhuma entrada encontrada para "${escapeHtml(state.searchQuery)}".</div>`
       : results
@@ -626,7 +824,6 @@ function renderBuscarTab() {
     state.searchQuery = e.target.value;
     updateSearchResultsOnly();
   });
-
   bindSearchClicks(results);
 }
 
@@ -661,21 +858,17 @@ function bindSearchClicks(results) {
     el.addEventListener('click', () => {
       const r = results[Number(el.dataset.sidx)];
       if (!r) return;
-
-      // Preserva o caminho atual escolhido pelo usuário (incluindo o bloco B1 selecionado se ainda estiver em B1)
       const currentB1 =
         state.path[0] ||
         (state.levelIndex === 0 && state.selectedCell ? state.selectedCell : getCellAt(0, 1, 1, 1));
-
       const newPath = [];
       for (let i = 0; i < r.levelIndex; i++) {
         if (i === 0) newPath.push(currentB1);
         else newPath.push(state.path[i] || (i === state.levelIndex && state.selectedCell ? state.selectedCell : BLOCKS[i].cells[0]));
       }
-
       state.path = newPath;
       state.levelIndex = r.levelIndex;
-      state.activeTab = 'bloco';
+      state.exploreTab = 'bloco';
       setSheetExpanded(true);
       loadCurrentLevel({ focusCell: r.cell });
     });
@@ -691,14 +884,43 @@ function escapeHtml(str) {
 }
 
 // ===== EVENTOS GERAIS =====
+modeToggleBtn.addEventListener('click', () => {
+  setAppMode(state.mode === 'explore' ? 'cast' : 'explore');
+});
+
 filterToggleBtn.addEventListener('click', () => {
   state.filtersOpen = !state.filtersOpen;
   filterDrawer.classList.toggle('hidden', !state.filtersOpen);
   filterToggleBtn.classList.toggle('active', state.filtersOpen);
 });
 
-fireBtn.addEventListener('click', fireOracleNodes);
 resetCamBtn.addEventListener('click', () => scene3d.resetCamera());
+
+castLaunchBtn.addEventListener('click', launchNewCast);
+
+castPauseBtn.addEventListener('click', () => {
+  if (!state.castSim) return;
+  state.castSim.paused = !state.castSim.paused;
+  castPauseBtn.textContent = state.castSim.paused ? '▶ Retomar' : '⏸ Pausar';
+  castPauseBtn.classList.toggle('active', state.castSim.paused);
+  if (state.castSim.paused) renderSheetContent();
+});
+
+const SPEEDS = [0.5, 1, 2];
+castSpeedBtn.addEventListener('click', () => {
+  if (!state.castSim) return;
+  const idx = SPEEDS.indexOf(state.castSim.speedMultiplier);
+  const next = SPEEDS[(idx + 1) % SPEEDS.length];
+  state.castSim.speedMultiplier = next;
+  castSpeedBtn.textContent = `${next}× Vel`;
+  castSpeedBtn.classList.toggle('active', next !== 1);
+});
+
+castVectorsBtn.addEventListener('click', () => {
+  state.showVectors = !state.showVectors;
+  scene3d.setShowVectors(state.showVectors);
+  castVectorsBtn.classList.toggle('active', state.showVectors);
+});
 
 explosionSlider.addEventListener('input', (e) => {
   const pct = Number(e.target.value);
@@ -718,17 +940,5 @@ sheetHandle.addEventListener('pointerup', (e) => {
   else setSheetExpanded(!state.sheetExpanded);
 });
 
-tabButtons.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const tab = btn.dataset.tab;
-    state.activeTab = tab;
-    if (tab === 'buscar' || tab === 'constelacao') {
-      setSheetExpanded(true);
-    }
-    renderTabs();
-    renderSheetContent();
-  });
-});
-
-// Inicializa no Bloco 1 (3³ = 27)
+// Inicializa no Modo Explorar (Bloco 1: 3³ = 27)
 loadCurrentLevel();

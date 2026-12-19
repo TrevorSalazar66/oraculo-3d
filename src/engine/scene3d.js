@@ -1,39 +1,67 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { BLOCKS } from '../data/index.js';
+import {
+  DODECAHEDRON_VECTORS,
+  HALF_SPAN,
+  stepCastSimulation,
+} from './physics.js';
+
+const CAST_HALF_WORLD = 4.2; // [-900, +900] -> [-4.2, +4.2] no mundo 3D
+const CAST_SCALE = CAST_HALF_WORLD / HALF_SPAN;
+
+const NODE_PALETTE = [
+  0x38bdf8, 0xfbbf24, 0xf472b6, 0x34d399, 0xc084fc,
+  0xfb923c, 0x2dd4bf, 0xa3e635, 0xf87171, 0x818cf8,
+  0xe879f9, 0x67e8f9,
+];
 
 export class OracleScene3D {
   constructor(canvas, callbacks = {}) {
     this.canvas = canvas;
     this.onSelectCell = callbacks.onSelectCell || (() => {});
     this.onSelectNode = callbacks.onSelectNode || (() => {});
+    this.onCastTick = callbacks.onCastTick || (() => {});
 
+    this.mode = 'explore'; // 'explore' | 'cast'
     this.explosion = 0.25;
-    this.activeFloor = null; // null = todos, ou inteiro 0..N-1
-    this.activeCategory = null; // null = todas, ou string
+    this.activeFloor = null;
+    this.activeCategory = null;
     this.currentBlock = null;
     this.selectedCellId = null;
 
-    this.cubeEntries = []; // { cell, mesh, edges, basePos, targetPos, visible }
-    this.nodes = []; // { index, data, mesh, glow, velocity, curPos, targetNorm, settled }
-    this.selectedNodeIndex = null;
-    this.constellationLine = null;
+    this.cubeEntries = [];
     this.coreGroup = null;
     this.selectionBox = null;
-    this.nodeGroup = null;
+    this.outerFrame = null;
+    this.parentFrame = null;
+
+    // Estado visual do Modo Tiragem (Supercubo 1.800³)
+    this.castSim = null;
+    this.castNodeVisuals = [];
+    this.castConstellationLine = null;
+    this.castCoreMesh = null;
+    this.castDodecaMesh = null;
+    this.castVectorsGroup = null;
+    this.showVectors = false;
+    this.selectedCastNodeIdx = null;
+    this._lastClock = performance.now();
+    this._lastTelemetryPush = 0;
 
     this._initThree();
+    this._buildCastEnvironment();
     this._initPointer();
     this._animate();
   }
 
   _initThree() {
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x070911, 0.032);
+    this.scene.fog = new THREE.FogExp2(0x060810, 0.025);
 
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
 
-    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 120);
+    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 140);
     this.camera.position.set(6.4, 5.2, 7.6);
 
     this.webglReady = false;
@@ -54,27 +82,27 @@ export class OracleScene3D {
     }
 
     // Iluminação espacial
-    const amb = new THREE.AmbientLight(0xdbeafe, 0.72);
+    const amb = new THREE.AmbientLight(0xdbeafe, 0.78);
     this.scene.add(amb);
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.15);
+    const key = new THREE.DirectionalLight(0xffffff, 1.12);
     key.position.set(8, 12, 9);
     this.scene.add(key);
 
-    const rim = new THREE.DirectionalLight(0x818cf8, 0.65);
+    const rim = new THREE.DirectionalLight(0x818cf8, 0.68);
     rim.position.set(-9, -6, -8);
     this.scene.add(rim);
 
-    const coreLight = new THREE.PointLight(0xe879f9, 1.4, 14);
+    const coreLight = new THREE.PointLight(0xe879f9, 1.5, 18);
     coreLight.position.set(0, 0, 0);
     this.scene.add(coreLight);
 
-    // Fundo estrelado leve
+    // Campo estrelado leve
     const starGeo = new THREE.BufferGeometry();
-    const starCount = 280;
+    const starCount = 300;
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
-      const r = 18 + Math.random() * 28;
+      const r = 20 + Math.random() * 30;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
@@ -86,22 +114,24 @@ export class OracleScene3D {
       color: 0xc7d2fe,
       size: 0.09,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.45,
     });
     this.starfield = new THREE.Points(starGeo, starMat);
     this.scene.add(this.starfield);
 
-    // Grupos principais
+    // Grupo Modo Explorar (cubos fractais B1..B5)
     this.cubeGroup = new THREE.Group();
     this.scene.add(this.cubeGroup);
 
-    this.nodeGroup = new THREE.Group();
-    this.scene.add(this.nodeGroup);
+    // Grupo Modo Tiragem (Supercubo gigantesco 1.800³ + Física Gravitacional)
+    this.castGroup = new THREE.Group();
+    this.castGroup.visible = false;
+    this.scene.add(this.castGroup);
 
-    // Contorno externo sutil do cubo
-    this.outerFrame = null;
+    this.castDynamicGroup = new THREE.Group();
+    this.castGroup.add(this.castDynamicGroup);
 
-    // OrbitControls otimizados para toque no celular
+    // OrbitControls mobile-first
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
@@ -109,12 +139,174 @@ export class OracleScene3D {
     this.controls.rotateSpeed = 0.78;
     this.controls.zoomSpeed = 0.9;
     this.controls.minDistance = 3.2;
-    this.controls.maxDistance = 24;
+    this.controls.maxDistance = 28;
 
     this.raycaster = new THREE.Raycaster();
     this.pointerNDC = new THREE.Vector2();
 
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /**
+   * Constrói o Supercubo Gigantesco do Modo Tiragem:
+   * - Moldura externa 1.800³ + divisórias sutis dos 27 macro-setores (3×3×3)
+   * - InstancedMesh de 1.100 micro-cubos indivisíveis translúcidos coloridos por setor B1
+   * - Núcleo Gravitacional central (G = 100) + Dodecaedro de 20 vetores
+   */
+  _buildCastEnvironment() {
+    const span = CAST_HALF_WORLD * 2; // 8.4
+
+    // 1) Moldura externa do Supercubo
+    const outerGeo = new THREE.BoxGeometry(span, span, span);
+    const outerEdges = new THREE.EdgesGeometry(outerGeo);
+    const outerMat = new THREE.LineBasicMaterial({
+      color: 0x818cf8,
+      transparent: true,
+      opacity: 0.34,
+    });
+    this.castGroup.add(new THREE.LineSegments(outerEdges, outerMat));
+
+    // 2) Linhas internas sutis dividindo os 3×3×3 macro-setores de B1 (em ±span/6)
+    const divPts = [];
+    const cut = span / 6; // ±1.4
+    const half = CAST_HALF_WORLD;
+    for (const a of [-cut, cut]) {
+      for (const b of [-half, -cut, cut, half]) {
+        divPts.push(-half, a, b, half, a, b);
+        divPts.push(a, -half, b, a, half, b);
+        divPts.push(a, b, -half, a, b, half);
+      }
+    }
+    const divGeo = new THREE.BufferGeometry();
+    divGeo.setAttribute('position', new THREE.Float32BufferAttribute(divPts, 3));
+    const divMat = new THREE.LineBasicMaterial({
+      color: 0x475569,
+      transparent: true,
+      opacity: 0.14,
+    });
+    this.castGroup.add(new THREE.LineSegments(divGeo, divMat));
+
+    // 3) Nuvem volumétrica de micro-cubos indivisíveis (InstancedMesh = 1 draw call!)
+    // 10×10×10 = 1.000 micro-cubos representando a malha indivisível interna do supercubo
+    const gridN = 10;
+    const count = gridN * gridN * gridN;
+    const microGeo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
+    const microMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    });
+    const inst = new THREE.InstancedMesh(microGeo, microMat, count);
+    const dummy = new THREE.Object3D();
+    const tmpColor = new THREE.Color();
+
+    // Lookup rápido de cor do macro-bloco B1
+    const b1Colors = new Map();
+    for (const c of BLOCKS[0].cells) {
+      b1Colors.set(`${c.x},${c.y},${c.z}`, c.color);
+    }
+
+    let idx = 0;
+    const step = span / gridN;
+    const start = -half + step * 0.5;
+    for (let ix = 0; ix < gridN; ix++) {
+      for (let iy = 0; iy < gridN; iy++) {
+        for (let iz = 0; iz < gridN; iz++) {
+          const px = start + ix * step;
+          const py = start + iy * step;
+          const pz = start + iz * step;
+          dummy.position.set(px, py, pz);
+          // Micro-cubos próximos ao centro ficam discretamente menores para dar foco ao núcleo
+          const r = Math.hypot(px, py, pz);
+          const sc = r < 1.1 ? 0.55 : 0.92;
+          dummy.scale.setScalar(sc);
+          dummy.updateMatrix();
+          inst.setMatrixAt(idx, dummy.matrix);
+
+          const bx = Math.min(2, Math.floor((ix / gridN) * 3));
+          const by = Math.min(2, Math.floor((iy / gridN) * 3));
+          const bz = Math.min(2, Math.floor((iz / gridN) * 3));
+          tmpColor.set(b1Colors.get(`${bx},${by},${bz}`) || '#94a3b8');
+          inst.setColorAt(idx, tmpColor);
+          idx++;
+        }
+      }
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    this.castMicroCloud = inst;
+    this.castGroup.add(inst);
+
+    // 4) Núcleo Gravitacional Central (G = 100) + Dodecaedro de 20 Vértices
+    const coreGeo = new THREE.SphereGeometry(0.28, 22, 22);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xf5d0fe,
+      transparent: true,
+      opacity: 0.92,
+    });
+    this.castCoreMesh = new THREE.Mesh(coreGeo, coreMat);
+    this.castGroup.add(this.castCoreMesh);
+
+    const coreHaloGeo = new THREE.SphereGeometry(0.55, 18, 18);
+    const coreHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+    this.castCoreHalo = new THREE.Mesh(coreHaloGeo, coreHaloMat);
+    this.castGroup.add(this.castCoreHalo);
+
+    // Dodecaedro (20 vértices) dentro/ao redor do núcleo
+    const dodecaGeo = new THREE.DodecahedronGeometry(0.68, 0);
+    const dodecaEdges = new THREE.EdgesGeometry(dodecaGeo);
+    const dodecaMat = new THREE.LineBasicMaterial({
+      color: 0xe879f9,
+      transparent: true,
+      opacity: 0.35,
+    });
+    this.castDodecaMesh = new THREE.LineSegments(dodecaEdges, dodecaMat);
+    this.castGroup.add(this.castDodecaMesh);
+
+    // 20 raios vetoriais do dodecaedro (invisíveis por padrão; toggle na UI)
+    this.castVectorsGroup = new THREE.Group();
+    const vecPts = [];
+    for (const v of DODECAHEDRON_VECTORS) {
+      vecPts.push(0, 0, 0, v.x * 2.4, v.y * 2.4, v.z * 2.4);
+    }
+    const vecGeo = new THREE.BufferGeometry();
+    vecGeo.setAttribute('position', new THREE.Float32BufferAttribute(vecPts, 3));
+    const vecMat = new THREE.LineBasicMaterial({
+      color: 0xf0abfc,
+      transparent: true,
+      opacity: 0.32,
+    });
+    this.castVectorsGroup.add(new THREE.LineSegments(vecGeo, vecMat));
+    this.castVectorsGroup.visible = false;
+    this.castGroup.add(this.castVectorsGroup);
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    const isCast = mode === 'cast';
+    this.cubeGroup.visible = !isCast;
+    this.castGroup.visible = isCast;
+
+    if (isCast) {
+      this.camera.position.set(8.8, 6.8, 10.6);
+      this.controls.target.set(0, 0, 0);
+      this.controls.update();
+    } else {
+      this.resetCamera();
+    }
+  }
+
+  setShowVectors(show) {
+    this.showVectors = show;
+    if (this.castVectorsGroup) {
+      this.castVectorsGroup.visible = show;
+    }
   }
 
   resize() {
@@ -141,27 +333,28 @@ export class OracleScene3D {
     this.canvas.addEventListener('pointerup', (e) => {
       const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
       const dt = performance.now() - downTime;
-      if (dist > 11 || dt > 380) return; // foi arraste/órbita, não toque
+      if (dist > 11 || dt > 380) return;
 
       const rect = this.canvas.getBoundingClientRect();
       this.pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       this.pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
       this.raycaster.setFromCamera(this.pointerNDC, this.camera);
 
-      // 1) Checa clique em nodos da constelação primeiro
-      if (this.nodes.length > 0) {
-        const nodeMeshes = this.nodes.map(n => n.hitMesh);
-        const nodeHits = this.raycaster.intersectObjects(nodeMeshes, false);
-        if (nodeHits.length > 0) {
-          const idx = nodeHits[0].object.userData.nodeIndex;
-          this.highlightNode(idx);
-          this.onSelectNode(idx);
-          return;
+      // Modo Tiragem: toque seleciona qualquer nodo em voo/órbita
+      if (this.mode === 'cast') {
+        if (this.castNodeVisuals.length > 0) {
+          const hitMeshes = this.castNodeVisuals.map(v => v.hitMesh);
+          const hits = this.raycaster.intersectObjects(hitMeshes, false);
+          if (hits.length > 0) {
+            const idx = hits[0].object.userData.nodeIndex;
+            this.highlightCastNode(idx);
+            this.onSelectNode(idx);
+          }
         }
+        return;
       }
 
-      // 2) Checa clique apenas em cubos ativos (não filtrados)
+      // Modo Explorar: toque seleciona cubos ativos
       const activeMeshes = this.cubeEntries
         .filter(entry => entry.active)
         .map(entry => entry.mesh);
@@ -176,31 +369,35 @@ export class OracleScene3D {
     });
   }
 
-  _clearCubeGroup() {
-    while (this.cubeGroup.children.length > 0) {
-      const obj = this.cubeGroup.children[0];
-      this.cubeGroup.remove(obj);
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) {
-        if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
-        else obj.material.dispose();
-      }
+  _clearGroup(group) {
+    while (group.children.length > 0) {
+      const obj = group.children[0];
+      group.remove(obj);
+      obj.traverse?.((child) => {
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) {
+          if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+          else child.material.dispose();
+        }
+      });
     }
+  }
+
+  // ===== MODO EXPLORAR =====
+  loadBlock(block, options = {}) {
+    this._clearGroup(this.cubeGroup);
     this.cubeEntries = [];
     this.coreGroup = null;
     this.selectionBox = null;
     this.outerFrame = null;
-  }
+    this.parentFrame = null;
 
-  loadBlock(block, options = {}) {
-    this._clearCubeGroup();
     this.currentBlock = block;
     this.activeFloor = null;
     this.activeCategory = null;
     this.selectedCellId = null;
 
     const N = block.size;
-    // Normalizamos o tamanho visual total do cubo compacto para ~4.4 unidades
     const totalCompactSpan = 4.4;
     const cellStep = totalCompactSpan / N;
     const cubeSize = cellStep * (N <= 3 ? 0.84 : N === 4 ? 0.82 : 0.80);
@@ -210,7 +407,6 @@ export class OracleScene3D {
 
     const sharedGeo = new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize);
     const sharedEdgesGeo = new THREE.EdgesGeometry(sharedGeo);
-
     const half = (N - 1) / 2;
 
     for (const cell of block.cells) {
@@ -238,12 +434,11 @@ export class OracleScene3D {
       const edges = new THREE.LineSegments(sharedEdgesGeo, edgeMat);
       mesh.add(edges);
 
-      const nx = cell.x - half;
-      const ny = cell.y - half;
-      const nz = cell.z - half;
-      const basePos = new THREE.Vector3(nx * cellStep, ny * cellStep, nz * cellStep);
-
-      // Inicia levemente contraído para animação de entrada fractal
+      const basePos = new THREE.Vector3(
+        (cell.x - half) * cellStep,
+        (cell.y - half) * cellStep,
+        (cell.z - half) * cellStep
+      );
       mesh.position.copy(basePos).multiplyScalar(0.6);
       this.cubeGroup.add(mesh);
 
@@ -259,7 +454,6 @@ export class OracleScene3D {
       });
     }
 
-    // Núcleo Gravitacional pulsante no centro (0,0,0) quando no Bloco 1
     if (block.level === 1) {
       const coreGeo = new THREE.OctahedronGeometry(cubeSize * 0.42, 1);
       const coreMat = new THREE.MeshBasicMaterial({
@@ -272,7 +466,6 @@ export class OracleScene3D {
       this.cubeGroup.add(this.coreGroup);
     }
 
-    // Wireframe de destaque do cubo selecionado
     const selGeo = new THREE.BoxGeometry(cubeSize * 1.12, cubeSize * 1.12, cubeSize * 1.12);
     const selEdges = new THREE.EdgesGeometry(selGeo);
     const selMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.98 });
@@ -280,7 +473,6 @@ export class OracleScene3D {
     this.selectionBox.visible = false;
     this.cubeGroup.add(this.selectionBox);
 
-    // Moldura externa sutil de referência (assume a cor da instância/bloco pai em B2-B5)
     const frameGeo = new THREE.BoxGeometry(totalCompactSpan + 0.35, totalCompactSpan + 0.35, totalCompactSpan + 0.35);
     const frameEdges = new THREE.EdgesGeometry(frameGeo);
     const frameColor = options.rootColor ? new THREE.Color(options.rootColor) : new THREE.Color(0x6366f1);
@@ -292,7 +484,6 @@ export class OracleScene3D {
     this.outerFrame = new THREE.LineSegments(frameEdges, frameMat);
     this.cubeGroup.add(this.outerFrame);
 
-    // Segunda moldura externa refletindo o pai imediato quando em profundidade >= B3
     if (options.parentColor && options.parentColor !== options.rootColor) {
       const pGeo = new THREE.BoxGeometry(totalCompactSpan + 0.58, totalCompactSpan + 0.58, totalCompactSpan + 0.58);
       const pEdges = new THREE.EdgesGeometry(pGeo);
@@ -303,14 +494,11 @@ export class OracleScene3D {
       });
       this.parentFrame = new THREE.LineSegments(pEdges, pMat);
       this.cubeGroup.add(this.parentFrame);
-    } else {
-      this.parentFrame = null;
     }
 
     this._recomputeTargets();
 
-    // Ajusta distância da câmera confortavelmente para o tamanho atual
-    if (!options.keepCamera) {
+    if (!options.keepCamera && this.mode === 'explore') {
       const targetDist = N <= 3 ? 9.6 : N === 4 ? 10.6 : 11.4;
       const dir = this.camera.position.clone().normalize();
       if (dir.lengthSq() < 0.01) dir.set(0.58, 0.48, 0.66).normalize();
@@ -318,15 +506,11 @@ export class OracleScene3D {
       this.controls.target.set(0, 0, 0);
       this.controls.update();
     }
-
-    // Reposiciona nodos ativos caso existam
-    this._updateNodePositions();
   }
 
   setExplosion(val) {
     this.explosion = Math.max(0, Math.min(1, val));
     this._recomputeTargets();
-    this._updateNodePositions();
   }
 
   setFilters({ floor = null, category = null } = {}) {
@@ -341,7 +525,7 @@ export class OracleScene3D {
 
       if (active) {
         entry.mat.opacity = entry.isCore ? 0.92 : 0.82;
-        entry.mat.emissiveIntensity = entry.cell.id === this.selectedCellId ? 0.65 : (entry.isCore ? 0.55 : 0.18);
+        entry.mat.emissiveIntensity = entry.cell.id === this.selectedCellId ? 0.65 : (entry.isCore ? 0.55 : 0.22);
         entry.edgeMat.opacity = entry.isCore ? 0.95 : 0.52;
         entry.mat.depthWrite = true;
       } else {
@@ -364,7 +548,7 @@ export class OracleScene3D {
         entry.mat.opacity = 0.96;
         entry.edgeMat.opacity = 1.0;
       } else if (entry.active) {
-        entry.mat.emissiveIntensity = entry.isCore ? 0.55 : 0.18;
+        entry.mat.emissiveIntensity = entry.isCore ? 0.55 : 0.22;
         entry.mat.opacity = entry.isCore ? 0.92 : 0.82;
         entry.edgeMat.opacity = entry.isCore ? 0.95 : 0.52;
       }
@@ -384,131 +568,139 @@ export class OracleScene3D {
     for (const entry of this.cubeEntries) {
       entry.targetPos.copy(entry.basePos).multiplyScalar(scale);
     }
-    if (this.outerFrame) {
-      this.outerFrame.scale.setScalar(scale);
-    }
-    if (this.parentFrame) {
-      this.parentFrame.scale.setScalar(scale);
-    }
+    if (this.outerFrame) this.outerFrame.scale.setScalar(scale);
+    if (this.parentFrame) this.parentFrame.scale.setScalar(scale);
   }
 
-  /**
-   * Converte uma coordenada normalizada (u,v,w) ∈ [0,1)³ para a posição 3D na visualização atual
-   */
-  _normToWorld(u, v, w) {
-    const N = this._gridN || 3;
-    const step = this._cellStep || (4.4 / N);
-    const scale = 1 + this.explosion * 1.15;
-    const span = N * step * scale;
-    return new THREE.Vector3(
-      (u - 0.5) * span,
-      (v - 0.5) * span,
-      (w - 0.5) * span
-    );
-  }
+  // ===== MODO TIRAGEM (SUPERCUBO FÍSICO) =====
+  startCastSimulation(sim) {
+    this._clearGroup(this.castDynamicGroup);
+    this.castNodeVisuals = [];
+    this.castConstellationLine = null;
+    this.castSim = sim;
+    this.selectedCastNodeIdx = 0;
 
-  /**
-   * Dispara nodos neutros a partir do Núcleo Gravitacional (0,0,0) com animação física suave
-   */
-  fireNodes(resolvedNodes) {
-    this.clearNodes();
-    this.selectedNodeIndex = null;
-
-    const orbGeo = new THREE.SphereGeometry(0.17, 18, 18);
+    const orbGeo = new THREE.SphereGeometry(0.15, 16, 16);
     const haloGeo = new THREE.SphereGeometry(0.30, 14, 14);
-    const hitGeo = new THREE.SphereGeometry(0.42, 10, 10);
+    const hitGeo = new THREE.SphereGeometry(0.55, 10, 10);
+    const cellBoxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.36, 0.36, 0.36));
+    const apogeeGeo = new THREE.OctahedronGeometry(0.14, 0);
 
-    resolvedNodes.forEach((nodeData, idx) => {
-      const { u, v, w } = nodeData.normalized;
-      const targetPos = this._normToWorld(u, v, w);
+    sim.nodes.forEach((node, idx) => {
+      const colorHex = NODE_PALETTE[idx % NODE_PALETTE.length];
 
-      const orbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      const mesh = new THREE.Mesh(orbGeo, orbMat);
-      mesh.position.set(0, 0, 0);
-
+      // Esfera do nodo neutro + halo + caixa do bloco indivisível atual
+      const mesh = new THREE.Mesh(orbGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
       const haloMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+        color: colorHex,
         transparent: true,
-        opacity: 0.36,
+        opacity: 0.45,
+        depthWrite: false,
       });
       const halo = new THREE.Mesh(haloGeo, haloMat);
       mesh.add(halo);
 
-      const hitMat = new THREE.MeshBasicMaterial({ visible: false });
-      const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+      const cellWire = new THREE.LineSegments(
+        cellBoxGeo,
+        new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85 })
+      );
+      mesh.add(cellWire);
+
+      const hitMesh = new THREE.Mesh(hitGeo, new THREE.MeshBasicMaterial({ visible: false }));
       hitMesh.userData.nodeIndex = idx;
       mesh.add(hitMesh);
 
-      this.nodeGroup.add(mesh);
-
-      // Vetor tangencial inicial para movimento espiral gravitacional
-      const swirl = new THREE.Vector3(
-        (Math.random() - 0.5) * 1.4,
-        (Math.random() - 0.5) * 1.4,
-        (Math.random() - 0.5) * 1.4
+      mesh.position.set(
+        node.pos.x * CAST_SCALE,
+        node.pos.y * CAST_SCALE,
+        node.pos.z * CAST_SCALE
       );
+      this.castDynamicGroup.add(mesh);
 
-      this.nodes.push({
+      // Rastro 3D da trajetória (Lançamento → Desaceleração → Deriva → Órbita)
+      const trailGeo = new THREE.BufferGeometry();
+      const trailMat = new THREE.LineBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.68,
+      });
+      const trailLine = new THREE.Line(trailGeo, trailMat);
+      this.castDynamicGroup.add(trailLine);
+
+      // Raio de lançamento inicial do dodecaedro (mostra o vetor original #1..#20)
+      const rayGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(node.launchVec.x * 1.4, node.launchVec.y * 1.4, node.launchVec.z * 1.4),
+      ]);
+      const rayMat = new THREE.LineBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.45,
+      });
+      const launchRay = new THREE.Line(rayGeo, rayMat);
+      this.castDynamicGroup.add(launchRay);
+
+      // Marcador de Parada / Apogeu (aparece assim que o nodo para antes de derivar)
+      const apogeeMarker = new THREE.Mesh(
+        apogeeGeo,
+        new THREE.MeshBasicMaterial({ color: colorHex, wireframe: true, transparent: true, opacity: 0.9 })
+      );
+      apogeeMarker.visible = false;
+      this.castDynamicGroup.add(apogeeMarker);
+
+      this.castNodeVisuals.push({
         index: idx,
-        data: nodeData,
+        colorHex,
         mesh,
-        orbMat,
         halo,
         haloMat,
+        cellWire,
         hitMesh,
-        targetPos,
-        progress: 0,
-        delay: idx * 0.08,
-        swirl,
+        trailLine,
+        launchRay,
+        apogeeMarker,
       });
     });
 
-    // Cria linha da constelação ligando os nodos
-    const lineGeo = new THREE.BufferGeometry();
-    const positions = new Float32Array(Math.max(0, resolvedNodes.length * 2) * 3);
-    lineGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const lineMat = new THREE.LineBasicMaterial({
-      color: 0x7dd3fc,
+    // Linhas dinâmicas da constelação unindo todos os nodos
+    const constGeo = new THREE.BufferGeometry();
+    const constMat = new THREE.LineBasicMaterial({
+      color: 0xe2e8f0,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.38,
     });
-    this.constellationLine = new THREE.Line(lineGeo, lineMat);
-    this.nodeGroup.add(this.constellationLine);
+    this.castConstellationLine = new THREE.Line(constGeo, constMat);
+    this.castDynamicGroup.add(this.castConstellationLine);
+
+    this.highlightCastNode(0);
   }
 
-  _updateNodePositions() {
-    for (const n of this.nodes) {
-      const { u, v, w } = n.data.normalized;
-      n.targetPos.copy(this._normToWorld(u, v, w));
-    }
-  }
-
-  highlightNode(idx) {
-    this.selectedNodeIndex = idx;
-    this.nodes.forEach((n, i) => {
+  highlightCastNode(idx) {
+    this.selectedCastNodeIdx = idx;
+    this.castNodeVisuals.forEach((v, i) => {
       const sel = i === idx;
-      n.haloMat.color.setHex(sel ? 0xfbbf24 : 0x38bdf8);
-      n.haloMat.opacity = sel ? 0.65 : 0.34;
-      n.mesh.scale.setScalar(sel ? 1.38 : 1.0);
+      v.mesh.scale.setScalar(sel ? 1.38 : 1.0);
+      v.haloMat.opacity = sel ? 0.72 : 0.36;
+      v.trailLine.material.opacity = sel ? 0.95 : 0.42;
     });
   }
 
-  clearNodes() {
-    while (this.nodeGroup.children.length > 0) {
-      const obj = this.nodeGroup.children[0];
-      this.nodeGroup.remove(obj);
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) obj.material.dispose();
-    }
-    this.nodes = [];
-    this.constellationLine = null;
-    this.selectedNodeIndex = null;
+  clearCastSimulation() {
+    this._clearGroup(this.castDynamicGroup);
+    this.castNodeVisuals = [];
+    this.castConstellationLine = null;
+    this.castSim = null;
+    this.selectedCastNodeIdx = null;
   }
 
   resetCamera() {
-    const N = this._gridN || 3;
-    const d = N <= 3 ? 9.6 : N === 4 ? 10.6 : 11.4;
-    this.camera.position.set(d * 0.58, d * 0.48, d * 0.66);
+    if (this.mode === 'cast') {
+      this.camera.position.set(8.8, 6.8, 10.6);
+    } else {
+      const N = this._gridN || 3;
+      const d = N <= 3 ? 9.6 : N === 4 ? 10.6 : 11.4;
+      this.camera.position.set(d * 0.58, d * 0.48, d * 0.66);
+    }
     this.controls.target.set(0, 0, 0);
     this.controls.update();
   }
@@ -516,61 +708,97 @@ export class OracleScene3D {
   _animate() {
     requestAnimationFrame(() => this._animate());
 
-    const t = performance.now() * 0.001;
-
-    // Interpola posição dos subcubos suavemente
-    let selectedEntry = null;
-    for (const entry of this.cubeEntries) {
-      entry.mesh.position.lerp(entry.targetPos, 0.14);
-      if (entry.cell.id === this.selectedCellId) {
-        selectedEntry = entry;
-      }
-    }
-
-    if (this.selectionBox && selectedEntry && this.selectionBox.visible) {
-      this.selectionBox.position.copy(selectedEntry.mesh.position);
-      const pulse = 1 + Math.sin(t * 5) * 0.025;
-      this.selectionBox.scale.setScalar(pulse);
-    }
-
-    if (this.coreGroup) {
-      this.coreGroup.rotation.y = t * 0.7;
-      this.coreGroup.rotation.x = t * 0.45;
-      const cp = 1 + Math.sin(t * 3.2) * 0.1;
-      this.coreGroup.scale.setScalar(cp);
-    }
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this._lastClock) / 1000);
+    this._lastClock = now;
+    const t = now * 0.001;
 
     if (this.starfield) {
-      this.starfield.rotation.y = t * 0.015;
+      this.starfield.rotation.y = t * 0.012;
     }
 
-    // Atualiza física dos nodos disparados e linhas de constelação
-    if (this.nodes.length > 0) {
-      const linePts = [];
-      for (const n of this.nodes) {
-        if (n.progress < 1) {
-          n.progress = Math.min(1, n.progress + 0.022);
-          const p = Math.max(0, (n.progress - n.delay) / (1 - n.delay));
-          // Ease out cubic + curva gravitacional suave
-          const ease = 1 - Math.pow(1 - p, 3);
-          const arc = Math.sin(p * Math.PI);
-          n.mesh.position.set(
-            n.targetPos.x * ease + n.swirl.x * arc,
-            n.targetPos.y * ease + n.swirl.y * arc,
-            n.targetPos.z * ease + n.swirl.z * arc
-          );
-        } else {
-          n.mesh.position.lerp(n.targetPos, 0.14);
+    if (this.mode === 'explore') {
+      let selectedEntry = null;
+      for (const entry of this.cubeEntries) {
+        entry.mesh.position.lerp(entry.targetPos, 0.14);
+        if (entry.cell.id === this.selectedCellId) {
+          selectedEntry = entry;
         }
-        const hp = 1 + Math.sin(t * 4 + n.index) * 0.14;
-        n.halo.scale.setScalar(hp);
-        linePts.push(n.mesh.position.clone());
+      }
+      if (this.selectionBox && selectedEntry && this.selectionBox.visible) {
+        this.selectionBox.position.copy(selectedEntry.mesh.position);
+        const pulse = 1 + Math.sin(t * 5) * 0.025;
+        this.selectionBox.scale.setScalar(pulse);
+      }
+      if (this.coreGroup) {
+        this.coreGroup.rotation.y = t * 0.7;
+        this.coreGroup.rotation.x = t * 0.45;
+        this.coreGroup.scale.setScalar(1 + Math.sin(t * 3.2) * 0.1);
+      }
+    } else {
+      // Animação do Núcleo Gravitacional + Dodecaedro
+      if (this.castCoreHalo) {
+        this.castCoreHalo.scale.setScalar(1 + Math.sin(t * 3.4) * 0.14);
+      }
+      if (this.castDodecaMesh) {
+        this.castDodecaMesh.rotation.y = t * 0.28;
+        this.castDodecaMesh.rotation.x = t * 0.16;
       }
 
-      if (this.constellationLine && linePts.length >= 2) {
-        // Liga cada nodo ao próximo + fecha anel leve
-        const ordered = [...linePts, linePts[0]];
-        this.constellationLine.geometry.setFromPoints(ordered);
+      // Passo físico real do Modo Tiragem
+      if (this.castSim) {
+        stepCastSimulation(this.castSim, dt);
+
+        const constPts = [];
+        this.castSim.nodes.forEach((node, idx) => {
+          const vis = this.castNodeVisuals[idx];
+          if (!vis) return;
+
+          const wx = node.pos.x * CAST_SCALE;
+          const wy = node.pos.y * CAST_SCALE;
+          const wz = node.pos.z * CAST_SCALE;
+          vis.mesh.position.set(wx, wy, wz);
+          vis.halo.scale.setScalar(1 + Math.sin(t * 4.5 + idx) * 0.16);
+          vis.cellWire.rotation.y = t * 0.9 + idx;
+
+          // Atualiza rastro 3D
+          if (node.trail.length >= 2) {
+            const arr = new Float32Array(node.trail.length * 3);
+            for (let i = 0; i < node.trail.length; i++) {
+              arr[i * 3] = node.trail[i].x * CAST_SCALE;
+              arr[i * 3 + 1] = node.trail[i].y * CAST_SCALE;
+              arr[i * 3 + 2] = node.trail[i].z * CAST_SCALE;
+            }
+            vis.trailLine.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+            vis.trailLine.geometry.computeBoundingSphere();
+          }
+
+          // Desvanece raio inicial de lançamento após o disparo
+          vis.launchRay.material.opacity = Math.max(0.08, 0.55 - node.age * 0.25);
+
+          // Marcador de Parada / Apogeu
+          if (node.apogeeReached && node.apogeePos) {
+            vis.apogeeMarker.visible = true;
+            vis.apogeeMarker.position.set(
+              node.apogeePos.x * CAST_SCALE,
+              node.apogeePos.y * CAST_SCALE,
+              node.apogeePos.z * CAST_SCALE
+            );
+            vis.apogeeMarker.rotation.y = t * 1.4;
+          }
+
+          constPts.push(new THREE.Vector3(wx, wy, wz));
+        });
+
+        if (this.castConstellationLine && constPts.length >= 2) {
+          this.castConstellationLine.geometry.setFromPoints([...constPts, constPts[0]]);
+        }
+
+        // Notifica UI de telemetria a ~5 Hz para manter DOM ultraleve no celular
+        if (now - this._lastTelemetryPush >= 200) {
+          this._lastTelemetryPush = now;
+          this.onCastTick(this.castSim);
+        }
       }
     }
 

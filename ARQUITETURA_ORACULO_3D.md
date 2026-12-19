@@ -20,10 +20,13 @@
 
 ## 2. Mecânica Geral de Funcionamento Idealizada
 
-### 2.1. Disparo Gravitacional e Assentamento
-* No centro geométrico absoluto do cubo — coordenada `(0, 0, 0)`, bloco **Núcleo × Mercúrio** — reside o **Núcleo Gravitacional**.
-* Em cada tiragem, o Núcleo Gravitacional dispara um conjunto de **nodos neutros** no espaço 3D sob física gravitacional/campo de forças.
-* Cada nodo percorre o cubo até desacelerar e estacionar em uma coordenada contínua `(x, y, z)` dentro do volume total `1.800 × 1.800 × 1.800`.
+### 2.1. Modo Tiragem — Física Gravitacional no Supercubo `1.800³`
+No **Modo Tiragem**, não existe "entrar em blocos": a simulação opera diretamente sobre o **Supercubo gigantesco `1.800 × 1.800 × 1.800`** composto por todos os **5,832 bilhões de cubos indivisíveis**:
+* **Núcleo Gravitacional Central (`0, 0, 0`):** exerce atração contínua com **força gravitacional `G = 100`**.
+* **Dodecaedro de Lançamento (20 Vetores):** dentro do núcleo reside um dodecaedro regular invisível de **20 vértices/vetores unitários**. Cada nodo lançado recebe um **vetor único e distinto** dentre os 20 e uma **força inicial aleatória e única no intervalo `[200, 750]`**.
+* **Densidade Hierárquica Única por Bloco Indivisível:** cada bloco indivisível possui uma densidade `ρ` própria (calculada a partir de todo o caminho hierárquico `B1 → B2 → B3 → B4 → B5` que chega até ele), desacelerando continuamente o movimento do nodo.
+* **Vetor de Empurrão Celular Mínimo:** cada bloco indivisível exerce um empurrão mínimo em direção a uma de suas **6 faces (`±X, ±Y, ±Z`)**, determinado pelo significado celular daquele bloco. O acúmulo desses micro-desvios quebra a trajetória puramente radial e gera **momento angular orgânico**.
+* **Ciclo Animado Visível:** `Lançamento` → `Desaceleração` (pela densidade) → `Parada · Apogeu` → `Deriva Gravitacional` (atração `G = 100` + micro-empurrões) → `Órbita Estabilizada` ao redor do Núcleo.
 
 ### 2.2. Resolução Recursiva em 5 Camadas Simultâneas
 Uma única coordenada `(x, y, z)` resolve simultaneamente os 5 níveis fractais (do macro ao indivisível):

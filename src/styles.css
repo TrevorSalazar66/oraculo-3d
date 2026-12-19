@@ -974,3 +974,120 @@ input[type="range"].slider::-webkit-slider-thumb {
   line-height: 1.45;
   color: #cbd5e1;
 }
+
+
+/* ===== MODO TIRAGEM (SUPERCUBO FÍSICO GRAVITACIONAL) ===== */
+.hidden {
+  display: none !important;
+}
+
+.cast-hud {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+.cast-hud::-webkit-scrollbar { display: none; }
+
+.cast-pill {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cast-pill.primary {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.85), rgba(56, 189, 248, 0.85));
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+
+.cast-pill.active {
+  border-color: var(--accent-2);
+  color: #bae6fd;
+  background: rgba(56, 189, 248, 0.2);
+}
+
+.node-selector-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 8px;
+}
+.node-selector-strip::-webkit-scrollbar { display: none; }
+
+.node-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(30, 41, 59, 0.55);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.node-pill.selected {
+  border-color: var(--gold);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fff;
+}
+
+.phase-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.phase-launching { background: rgba(244, 114, 182, 0.25); color: #fbcfe8; border: 1px solid rgba(244, 114, 182, 0.5); }
+.phase-decelerating { background: rgba(251, 146, 60, 0.25); color: #fed7aa; border: 1px solid rgba(251, 146, 60, 0.5); }
+.phase-apogee { background: rgba(250, 204, 21, 0.25); color: #fef08a; border: 1px solid rgba(250, 204, 21, 0.5); }
+.phase-drifting { background: rgba(192, 132, 252, 0.25); color: #e9d5ff; border: 1px solid rgba(192, 132, 252, 0.5); }
+.phase-orbiting { background: rgba(56, 189, 248, 0.25); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.5); }
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tel-box {
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 8px;
+}
+
+.tel-k {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.tel-v {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}

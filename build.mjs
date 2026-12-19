@@ -42,12 +42,19 @@ const html = `<!doctype html>
         <div class="header-actions">
           <button class="icon-btn" id="filter-toggle-btn" title="Filtros">Filtros</button>
           <button class="icon-btn" id="reset-cam-btn" title="Centralizar câmera">⟲</button>
-          <button class="icon-btn primary" id="fire-btn">✦ Disparar</button>
+          <button class="icon-btn primary" id="mode-toggle-btn">✦ Tiragem</button>
         </div>
       </div>
 
       <nav class="breadcrumb-bar" id="breadcrumb-bar" aria-label="Navegação fractal"></nav>
       <div class="context-strip hidden" id="context-strip"></div>
+
+      <div class="cast-hud hidden" id="cast-hud">
+        <button class="cast-pill primary" id="cast-launch-btn">✦ Lançar</button>
+        <button class="cast-pill" id="cast-pause-btn">⏸ Pausar</button>
+        <button class="cast-pill" id="cast-speed-btn">1× Vel</button>
+        <button class="cast-pill" id="cast-vectors-btn">20 Vetores</button>
+      </div>
 
       <div class="filter-drawer hidden" id="filter-drawer">
         <div class="filter-row" id="floor-row"></div>
@@ -65,9 +72,8 @@ const html = `<!doctype html>
       <div class="sheet-handle-zone" id="sheet-handle">
         <div class="sheet-pill"></div>
       </div>
-      <div class="sheet-tabs">
+      <div class="sheet-tabs" id="sheet-tabs">
         <button class="sheet-tab active" data-tab="bloco">Bloco</button>
-        <button class="sheet-tab" data-tab="constelacao">Constelação</button>
         <button class="sheet-tab" data-tab="buscar">Buscar (557)</button>
       </div>
       <div class="sheet-content" id="sheet-content"></div>
