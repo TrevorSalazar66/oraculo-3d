@@ -38,7 +38,7 @@ const state = {
   castNodeCount: 5,
   castSim: null,
   selectedCastNodeIdx: 0,
-  castReadingSource: 'current', // 'current' (órbita/ao vivo) | 'apogee' (ponto de parada)
+  castTimeSlot: 'present', // 'past' (+50%) | 'present' (0%) | 'future' (-50% / Órbita)
   castTab: 'nodo', // 'nodo' | 'constelacao'
   showVectors: false,
 
@@ -143,14 +143,14 @@ function launchNewCast() {
   const sim = createCastSimulation(state.castNodeCount);
   state.castSim = sim;
   state.selectedCastNodeIdx = 0;
-  state.castReadingSource = 'current';
+  state.castTimeSlot = 'present';
   state.castTab = 'nodo';
 
   scene3d.startCastSimulation(sim);
   castPauseBtn.textContent = '⏸ Pausar';
   castSpeedBtn.textContent = '1× Vel';
 
-  // Deixa gaveta recolhida para o usuário assistir à animação 3D do lançamento e órbita!
+  // Deixa gaveta recolhida para assistir à animação 3D do lançamento e marcos temporais!
   setSheetExpanded(false);
   renderTabs();
   renderSheetContent();
@@ -491,12 +491,19 @@ function renderBlocoTab() {
   }
 }
 
-// ===== RENDER GAVETA: MODO TIRAGEM (SUPERCUBO FÍSICO) =====
-function getResolvedForCastNode(node) {
-  if (state.castReadingSource === 'apogee' && node.apogeeResolved) {
-    return node.apogeeResolved;
-  }
-  return node.currentResolved;
+// ===== RENDER GAVETA: MODO TIRAGEM (3 MARCOS TEMPORAIS: +50% / 0% / -50% OU ÓRBITA) =====
+function getMilestoneForSlot(node, slot) {
+  if (slot === 'past') return node.past;
+  if (slot === 'present') return node.present;
+  if (slot === 'future') return node.future;
+  return null;
+}
+
+function getBestAvailableResolved(node) {
+  const chosen = getMilestoneForSlot(node, state.castTimeSlot);
+  if (chosen) return { milestone: chosen, resolved: chosen.resolved, isPending: false };
+  // Se o marco escolhido ainda não foi atingido durante o voo, mostra posição atual ao vivo
+  return { milestone: null, resolved: node.currentResolved, isPending: true };
 }
 
 function updateCastLiveUI() {
@@ -504,8 +511,8 @@ function updateCastLiveUI() {
   const node = state.castSim.nodes[state.selectedCastNodeIdx] || state.castSim.nodes[0];
   if (!node) return;
 
-  // Atualiza campos de telemetria in-place (sem destruir scroll do usuário na gaveta!)
   const elPhase = document.getElementById('live-phase');
+  const elForcePct = document.getElementById('live-force-pct');
   const elSpeed = document.getElementById('live-speed');
   const elRad = document.getElementById('live-radius');
   const elDens = document.getElementById('live-density');
@@ -518,36 +525,33 @@ function updateCastLiveUI() {
     return;
   }
 
+  // Re-render completo automático quando um novo marco temporal (Passado/Presente/Futuro) acabou de ser alcançado!
+  const milestoneSig = `${Boolean(node.past)}_${Boolean(node.present)}_${Boolean(node.future)}`;
+  if (sheetContent.dataset.milestoneSig !== milestoneSig) {
+    sheetContent.dataset.milestoneSig = milestoneSig;
+    renderSheetContent();
+    return;
+  }
+
   elPhase.textContent = node.phaseLabel;
   elPhase.className = `phase-badge phase-${node.phase}`;
+  if (elForcePct) {
+    const pct = Math.round(node.forceRatio * 100);
+    elForcePct.textContent = `${pct > 0 ? '+' : ''}${pct}% F₀`;
+  }
   if (elSpeed) elSpeed.textContent = `${Math.round(node.currentSpeed)} u/s`;
   if (elRad) elRad.textContent = `${Math.round(node.currentRadius)} / 900`;
   if (elDens) elDens.textContent = `ρ ${node.currentDensity.toFixed(2)}`;
   if (elFace) elFace.textContent = `${node.currentFace.id} (${node.currentNudge.toFixed(2)})`;
 
-  const res = getResolvedForCastNode(node);
-  if (elCoord) elCoord.textContent = `(${res.globalCoord.x}, ${res.globalCoord.y}, ${res.globalCoord.z})`;
+  const { resolved } = getBestAvailableResolved(node);
+  if (elCoord) elCoord.textContent = `(${resolved.globalCoord.x}, ${resolved.globalCoord.y}, ${resolved.globalCoord.z})`;
   if (elBrief) {
-    const b1 = res.layers[0].cell.shortName;
-    const b5 = res.layers[4].cell.name;
-    elBrief.textContent = `${b1} › ${b5}`;
-  }
-
-  // Se o nodo acabou de atingir o apogeu ou o usuário está olhando posição atual em modo expandido, atualiza leitura a cada ~1s
-  if (state.sheetExpanded && state.castTab === 'nodo' && state.castReadingSource === 'current') {
-    const curKey = `${res.globalCoord.x},${res.globalCoord.y},${res.globalCoord.z}`;
-    if (sheetContent.dataset.lastKey !== curKey && Math.floor(state.castSim.time * 2) !== Number(sheetContent.dataset.lastHalfSec || -1)) {
-      sheetContent.dataset.lastKey = curKey;
-      sheetContent.dataset.lastHalfSec = String(Math.floor(state.castSim.time * 2));
-      const readingEl = document.getElementById('live-reading-container');
-      if (readingEl) {
-        readingEl.innerHTML = buildCastNodeReadingHtml(res);
-      }
-    }
+    elBrief.textContent = `${resolved.layers[0].cell.shortName} › ${resolved.layers[4].cell.name}`;
   }
 }
 
-function buildCastNodeReadingHtml(res) {
+function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
   const chain = res.layers.map(l => l.cell);
   const intensities = res.layers.map(l => l.intensity);
   const interp = interpretPath(chain, intensities);
@@ -570,9 +574,10 @@ function buildCastNodeReadingHtml(res) {
   return `
     <div class="section-card">
       <div class="section-head">
-        <span class="section-title">5 Camadas do Bloco Indivisível</span>
+        <span class="section-title">${escapeHtml(slotTitle)} · 5 Camadas</span>
         <span class="chem-badge" style="background:${chem.badgeColor}">${escapeHtml(chem.badge.split(' / ')[0])}</span>
       </div>
+      ${triggerNote ? `<div style="font-size:11px;color:#93c5fd;margin-bottom:7px">${escapeHtml(triggerNote)}</div>` : ''}
       ${layersHtml}
     </div>
 
@@ -586,7 +591,7 @@ function buildCastNodeReadingHtml(res) {
 
     <div class="section-card">
       <div class="section-head">
-        <span class="section-title">Leitura Sobreposta pelo Caminho</span>
+        <span class="section-title">Camadas Sobrepostas pelo Caminho</span>
       </div>
       <p class="section-body" style="margin-bottom:6px">${escapeHtml(interp.layeredNarrative)}</p>
       <p class="section-body" style="color:#cbd5e1;font-size:12px">${escapeHtml(chem.summary)}</p>
@@ -604,6 +609,27 @@ function buildCastNodeReadingHtml(res) {
   `;
 }
 
+function buildTemporalArcHtml(node) {
+  if (!node.past && !node.present && !node.future) {
+    return `<div class="temporal-arc">Acompanhando o lançamento do nodo — os 3 blocos temporais (<strong>+50% Passado</strong>, <strong>0% Presente</strong> e <strong>-50% / Órbita Futuro</strong>) acenderão automaticamente à medida que a força original se transforma.</div>`;
+  }
+  const pTxt = node.past
+    ? `<strong>Origem (+50%):</strong> ${escapeHtml(node.past.resolved.layers[0].cell.shortName)} › ${escapeHtml(node.past.resolved.layers[4].cell.name)}`
+    : '<strong>Origem (+50%):</strong> aguardando...';
+  const prTxt = node.present
+    ? `<strong>Atual (0%):</strong> ${escapeHtml(node.present.resolved.layers[0].cell.shortName)} › ${escapeHtml(node.present.resolved.layers[4].cell.name)}`
+    : '<strong>Atual (0%):</strong> desacelerando...';
+  const fTxt = node.future
+    ? `<strong>Consequência (${escapeHtml(node.future.triggerLabel)}):</strong> ${escapeHtml(node.future.resolved.layers[0].cell.shortName)} › ${escapeHtml(node.future.resolved.layers[4].cell.name)}`
+    : '<strong>Consequência (-50% / Órbita):</strong> em deriva gravitacional...';
+
+  return `<div class="temporal-arc">
+    ${pTxt}<br/>
+    ${prTxt}<br/>
+    ${fTxt}
+  </div>`;
+}
+
 function renderCastNodeTab() {
   if (!state.castSim) {
     sheetContent.innerHTML = `<div class="empty-state">Toque em <strong>✦ Lançar</strong> para disparar os nodos do Núcleo Gravitacional.</div>`;
@@ -612,20 +638,21 @@ function renderCastNodeTab() {
 
   const sim = state.castSim;
   const node = sim.nodes[state.selectedCastNodeIdx] || sim.nodes[0];
-  const res = getResolvedForCastNode(node);
+  sheetContent.dataset.milestoneSig = `${Boolean(node.past)}_${Boolean(node.present)}_${Boolean(node.future)}`;
 
-  // Pills para alternar rapidamente entre os nodos lançados
+  const { milestone, resolved, isPending } = getBestAvailableResolved(node);
+
   const nodePills = sim.nodes
     .map((n, i) => {
       const col = NODE_DOT_COLORS[i % NODE_DOT_COLORS.length];
+      const marks = `${n.past ? '●' : '○'}${n.present ? '●' : '○'}${n.future ? '●' : '○'}`;
       return `<button class="node-pill ${i === state.selectedCastNodeIdx ? 'selected' : ''}" data-cnode="${i}">
         <span class="swatch" style="background:${col};width:8px;height:8px;border-radius:50%"></span>
-        N#${i + 1} · F${n.initialForce}
+        N#${i + 1} · ${marks}
       </button>`;
     })
     .join('');
 
-  // Quantidade de nodos para próximo lançamento
   const countChips = [3, 5, 7, 10]
     .map(
       (cnt) =>
@@ -633,13 +660,28 @@ function renderCastNodeTab() {
     )
     .join('');
 
-  const apogeeDisabled = !node.apogeeReached;
-  const sourceChips = `
-    <button class="chip ${state.castReadingSource === 'current' ? 'selected' : ''}" data-src="current">Posição Atual (Órbita)</button>
-    <button class="chip ${state.castReadingSource === 'apogee' ? 'selected' : ''}" data-src="apogee" ${apogeeDisabled ? 'style="opacity:0.45"' : ''}>
-      ${node.apogeeReached ? 'Ponto de Parada (Apogeu)' : 'Aguardando Parada...'}
-    </button>
-  `;
+  const slotMeta = {
+    past: {
+      title: 'Passado · Causa / Origem (+50% F₀)',
+      note: node.past
+        ? `Registrado em t=${node.past.time.toFixed(2)}s quando o nodo atingiu +50% da força original (r=${Math.round(node.past.radius)}, ρ=${node.past.density.toFixed(2)}).`
+        : 'Ainda em lançamento — aguardando atingir +50% da força original.',
+    },
+    present: {
+      title: 'Presente · Estado Atual (0% F₀)',
+      note: node.present
+        ? `Registrado em t=${node.present.time.toFixed(2)}s quando o nodo perdeu 100% da força original de lançamento (r=${Math.round(node.present.radius)}, ρ=${node.present.density.toFixed(2)}).`
+        : 'Aguardando a perda total (0%) da força original — exibindo bloco atual ao vivo.',
+    },
+    future: {
+      title: 'Futuro · Consequência (-50% / Órbita)',
+      note: node.future
+        ? `Gatilho: ${node.future.triggerLabel} em t=${node.future.time.toFixed(2)}s (r=${Math.round(node.future.radius)}, ρ=${node.future.density.toFixed(2)}).`
+        : 'Aguardando retorno a -50% de F₀ ou estabilização em órbita previsível — exibindo posição atual ao vivo.',
+    },
+  }[state.castTimeSlot];
+
+  const pctNow = Math.round(node.forceRatio * 100);
 
   sheetContent.innerHTML = `
     <div class="node-selector-strip">${nodePills}</div>
@@ -650,18 +692,43 @@ function renderCastNodeTab() {
           <span class="cell-swatch" style="background:${NODE_DOT_COLORS[node.index % NODE_DOT_COLORS.length]}"></span>
           <span>Nodo #${node.index + 1} · Dodecaedro V#${node.vectorId}/20 · F₀=${node.initialForce}</span>
         </div>
-        <div class="cell-title" id="live-brief-address">${escapeHtml(res.layers[0].cell.shortName)} › ${escapeHtml(res.layers[4].cell.name)}</div>
+        <div class="cell-title" id="live-brief-address">${escapeHtml(resolved.layers[0].cell.shortName)} › ${escapeHtml(resolved.layers[4].cell.name)}</div>
       </div>
       <span class="phase-badge phase-${node.phase}" id="live-phase">${escapeHtml(node.phaseLabel)}</span>
     </div>
 
+    <!-- 3 MARCOS TEMPORAIS DE LEITURA -->
+    <div class="triad-bar">
+      <button class="triad-btn past ${node.past ? 'ready' : ''} ${state.castTimeSlot === 'past' ? 'selected' : ''}" data-slot="past">
+        <span class="triad-tag">⏮ Passado</span>
+        <span class="triad-sub">+50% F₀ · Origem</span>
+        <span class="triad-cell">${node.past ? escapeHtml(node.past.resolved.layers[4].cell.shortName) : 'Aguardando...'}</span>
+      </button>
+      <button class="triad-btn present ${node.present ? 'ready' : ''} ${state.castTimeSlot === 'present' ? 'selected' : ''}" data-slot="present">
+        <span class="triad-tag">⏺ Presente</span>
+        <span class="triad-sub">0% F₀ · Atual</span>
+        <span class="triad-cell">${node.present ? escapeHtml(node.present.resolved.layers[4].cell.shortName) : 'Aguardando...'}</span>
+      </button>
+      <button class="triad-btn future ${node.future ? 'ready' : ''} ${state.castTimeSlot === 'future' ? 'selected' : ''}" data-slot="future">
+        <span class="triad-tag">⏭ Futuro</span>
+        <span class="triad-sub">${node.future ? escapeHtml(node.future.triggerLabel) : '-50% / Órbita'}</span>
+        <span class="triad-cell">${node.future ? escapeHtml(node.future.resolved.layers[4].cell.shortName) : 'Aguardando...'}</span>
+      </button>
+    </div>
+
+    ${buildTemporalArcHtml(node)}
+
     <div class="telemetry-grid">
+      <div class="tel-box">
+        <div class="tel-k">Força no Vetor</div>
+        <div class="tel-v" id="live-force-pct">${pctNow > 0 ? '+' : ''}${pctNow}% F₀</div>
+      </div>
       <div class="tel-box">
         <div class="tel-k">Velocidade</div>
         <div class="tel-v" id="live-speed">${Math.round(node.currentSpeed)} u/s</div>
       </div>
       <div class="tel-box">
-        <div class="tel-k">Dist. Núcleo (G=${CORE_GRAVITY})</div>
+        <div class="tel-k">Dist. (G=${CORE_GRAVITY})</div>
         <div class="tel-v" id="live-radius">${Math.round(node.currentRadius)} / 900</div>
       </div>
       <div class="tel-box">
@@ -669,25 +736,21 @@ function renderCastNodeTab() {
         <div class="tel-v" id="live-density">ρ ${node.currentDensity.toFixed(2)}</div>
       </div>
       <div class="tel-box">
-        <div class="tel-k">Empurrão Celular</div>
+        <div class="tel-k">Empurrão Face</div>
         <div class="tel-v" id="live-face">${escapeHtml(node.currentFace.id)} (${node.currentNudge.toFixed(2)})</div>
       </div>
-      <div class="tel-box" style="grid-column: span 2">
-        <div class="tel-k">Bloco Indivisível (Supercubo 1.800³)</div>
-        <div class="tel-v" id="live-coord" style="font-family:monospace">(${res.globalCoord.x}, ${res.globalCoord.y}, ${res.globalCoord.z})</div>
+      <div class="tel-box">
+        <div class="tel-k">Célula 1.800³</div>
+        <div class="tel-v" id="live-coord" style="font-family:monospace;font-size:10.5px">(${resolved.globalCoord.x},${resolved.globalCoord.y},${resolved.globalCoord.z})</div>
       </div>
-    </div>
-
-    <div class="node-controls" style="margin-bottom:10px">
-      ${sourceChips}
     </div>
 
     <div id="live-reading-container">
-      ${buildCastNodeReadingHtml(res)}
+      ${buildCastNodeReadingHtml(resolved, isPending ? `${slotMeta.title} (ao vivo)` : slotMeta.title, slotMeta.note)}
     </div>
 
     <div class="section-card">
-      <div class="section-head"><span class="section-title">Configurar Próximo Lançamento (20 Vetores)</span></div>
+      <div class="section-head"><span class="section-title">Configurar Próximo Lançamento (20 Vetores · 1 Nodo/Bloco)</span></div>
       <div class="node-controls" style="margin-bottom:0">${countChips}</div>
     </div>
   `;
@@ -700,11 +763,9 @@ function renderCastNodeTab() {
     });
   });
 
-  sheetContent.querySelectorAll('[data-src]').forEach((btn) => {
+  sheetContent.querySelectorAll('[data-slot]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const s = btn.dataset.src;
-      if (s === 'apogee' && !node.apogeeReached) return;
-      state.castReadingSource = s;
+      state.castTimeSlot = btn.dataset.slot;
       renderCastNodeTab();
     });
   });
@@ -724,30 +785,23 @@ function renderCastConstellationTab() {
   }
 
   const sim = state.castSim;
-  const resolvedList = sim.nodes.map(n => getResolvedForCastNode(n));
-  const constellation = interpretConstellation(resolvedList);
+  // Para a síntese global da constelação, usa o Presente (0%) quando disponível ou posição atual
+  const presentResolvedList = sim.nodes.map(n => (n.present ? n.present.resolved : n.currentResolved));
+  const constellation = interpretConstellation(presentResolvedList);
 
   const cardsHtml = sim.nodes
     .map((node, idx) => {
-      const res = resolvedList[idx];
-      const summary = constellation.nodeSummaries[idx];
-      const interp = summary.interp;
-      const chem = interp.chemistry;
       const sel = idx === state.selectedCastNodeIdx;
       const col = NODE_DOT_COLORS[idx % NODE_DOT_COLORS.length];
 
-      const layersHtml = res.layers
-        .map(
-          (l) => `<div class="layer-row">
-            <span class="layer-lvl">B${l.level}</span>
-            <span class="layer-name">${escapeHtml(l.cell.name)}</span>
-            <span class="layer-pct">${l.intensity}%</span>
-            <div class="intensity-track">
-              <div class="intensity-fill" style="width:${l.intensity}%;background:${l.cell.color}"></div>
-            </div>
-          </div>`
-        )
-        .join('');
+      const fmtMark = (m) =>
+        m
+          ? `${escapeHtml(m.resolved.layers[0].cell.shortName)} › ${escapeHtml(m.resolved.layers[2].cell.shortName)} › <strong>${escapeHtml(m.resolved.layers[4].cell.name)}</strong>`
+          : '<span style="color:#64748b">aguardando...</span>';
+
+      const futureSub = node.future ? `(${escapeHtml(node.future.triggerLabel)})` : '';
+      const focusRes = (node.present || node.future || node.past)?.resolved || node.currentResolved;
+      const focusInterp = interpretPath(focusRes.layers.map(l => l.cell), focusRes.layers.map(l => l.intensity));
 
       return `<div class="node-card ${sel ? 'selected' : ''}" data-ccard="${idx}">
         <div class="node-card-head">
@@ -757,17 +811,29 @@ function renderCastConstellationTab() {
           </span>
           <span class="phase-badge phase-${node.phase}">${escapeHtml(node.phaseLabel)}</span>
         </div>
-        <div class="node-coord" style="margin-bottom:6px">
-          ρ=${node.currentDensity.toFixed(2)} · Face ${node.currentFace.id} · (${res.globalCoord.x}, ${res.globalCoord.y}, ${res.globalCoord.z})
+
+        <div class="const-triad-rows">
+          <div class="const-triad-row">
+            <span class="const-triad-label" style="color:#fde68a">⏮ Passado</span>
+            <span>${fmtMark(node.past)}</span>
+          </div>
+          <div class="const-triad-row">
+            <span class="const-triad-label" style="color:#7dd3fc">⏺ Presente</span>
+            <span>${fmtMark(node.present)}</span>
+          </div>
+          <div class="const-triad-row">
+            <span class="const-triad-label" style="color:#f0abfc">⏭ Futuro</span>
+            <span>${fmtMark(node.future)} <span style="color:#c4b5fd;font-size:10px">${futureSub}</span></span>
+          </div>
         </div>
-        ${layersHtml}
+
         <details class="node-details" ${sel ? 'open' : ''}>
-          <summary>▾ Ler Síntese Sobreposta (${escapeHtml(chem.badge.split(' / ')[0])})</summary>
+          <summary>▾ Ler Síntese do Presente (${escapeHtml(focusInterp.chemistry.badge.split(' / ')[0])})</summary>
           <div class="node-details-body">
-            <div>${escapeHtml(interp.layeredNarrative)}</div>
-            ${interp.specialNuance ? `<div class="nuance-box" style="margin-top:2px">${escapeHtml(interp.specialNuance)}</div>` : ''}
-            <div><strong style="color:#86efac">Em fluxo:</strong> ${escapeHtml(interp.possibilities.flow)}</div>
-            <div><strong style="color:#fdba74">Sob atrito/saturação:</strong> ${escapeHtml(interp.possibilities.tension)}</div>
+            <div>${escapeHtml(focusInterp.layeredNarrative)}</div>
+            ${focusInterp.specialNuance ? `<div class="nuance-box" style="margin-top:2px">${escapeHtml(focusInterp.specialNuance)}</div>` : ''}
+            <div><strong style="color:#86efac">Em fluxo:</strong> ${escapeHtml(focusInterp.possibilities.flow)}</div>
+            <div><strong style="color:#fdba74">Sob atrito/saturação:</strong> ${escapeHtml(focusInterp.possibilities.tension)}</div>
           </div>
         </details>
       </div>`;
@@ -776,7 +842,7 @@ function renderCastConstellationTab() {
 
   sheetContent.innerHTML = `
     <div class="constellation-overview">
-      <strong>Constelação Gravitacional (G=${CORE_GRAVITY} · ${sim.nodes.length} Vetores do Dodecaedro):</strong><br/>
+      <strong>Constelação Temporal (G=${CORE_GRAVITY} · ${sim.nodes.length} Nodos · 1 Nodo/Bloco):</strong><br/>
       ${escapeHtml(constellation.overview)}
     </div>
     ${cardsHtml}

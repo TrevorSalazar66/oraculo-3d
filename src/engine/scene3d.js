@@ -580,21 +580,24 @@ export class OracleScene3D {
     this.castSim = sim;
     this.selectedCastNodeIdx = 0;
 
-    const orbGeo = new THREE.SphereGeometry(0.15, 16, 16);
-    const haloGeo = new THREE.SphereGeometry(0.30, 14, 14);
-    const hitGeo = new THREE.SphereGeometry(0.55, 10, 10);
-    const cellBoxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.36, 0.36, 0.36));
-    const apogeeGeo = new THREE.OctahedronGeometry(0.14, 0);
+    // Nodo é um ponto mínimo (r=0.055), visivelmente menor que o bloco indivisível ao redor (0.24)
+    const orbGeo = new THREE.SphereGeometry(0.055, 14, 14);
+    const haloGeo = new THREE.SphereGeometry(0.115, 12, 12);
+    const hitGeo = new THREE.SphereGeometry(0.52, 10, 10);
+    const cellBoxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.24, 0.24, 0.24));
+    const pastGeo = new THREE.TetrahedronGeometry(0.095, 0);
+    const presentGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.20, 0.20, 0.20));
+    const futureGeo = new THREE.OctahedronGeometry(0.12, 0);
 
     sim.nodes.forEach((node, idx) => {
       const colorHex = NODE_PALETTE[idx % NODE_PALETTE.length];
 
-      // Esfera do nodo neutro + halo + caixa do bloco indivisível atual
+      // Ponto mínimo do nodo + halo sutil + caixa do bloco indivisível atual (maior que o nodo)
       const mesh = new THREE.Mesh(orbGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
       const haloMat = new THREE.MeshBasicMaterial({
         color: colorHex,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.42,
         depthWrite: false,
       });
       const halo = new THREE.Mesh(haloGeo, haloMat);
@@ -617,7 +620,7 @@ export class OracleScene3D {
       );
       this.castDynamicGroup.add(mesh);
 
-      // Rastro 3D da trajetória (Lançamento → Desaceleração → Deriva → Órbita)
+      // Rastro 3D da trajetória
       const trailGeo = new THREE.BufferGeometry();
       const trailMat = new THREE.LineBasicMaterial({
         color: colorHex,
@@ -627,7 +630,7 @@ export class OracleScene3D {
       const trailLine = new THREE.Line(trailGeo, trailMat);
       this.castDynamicGroup.add(trailLine);
 
-      // Raio de lançamento inicial do dodecaedro (mostra o vetor original #1..#20)
+      // Raio de lançamento inicial do dodecaedro
       const rayGeo = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(0, 0, 0),
         new THREE.Vector3(node.launchVec.x * 1.4, node.launchVec.y * 1.4, node.launchVec.z * 1.4),
@@ -640,13 +643,27 @@ export class OracleScene3D {
       const launchRay = new THREE.Line(rayGeo, rayMat);
       this.castDynamicGroup.add(launchRay);
 
-      // Marcador de Parada / Apogeu (aparece assim que o nodo para antes de derivar)
-      const apogeeMarker = new THREE.Mesh(
-        apogeeGeo,
-        new THREE.MeshBasicMaterial({ color: colorHex, wireframe: true, transparent: true, opacity: 0.9 })
+      // 3 Marcadores Temporais: Passado (+50%), Presente (0%), Futuro (-50% ou Órbita Estável)
+      const pastMarker = new THREE.Mesh(
+        pastGeo,
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24, wireframe: true, transparent: true, opacity: 0.9 })
       );
-      apogeeMarker.visible = false;
-      this.castDynamicGroup.add(apogeeMarker);
+      pastMarker.visible = false;
+      this.castDynamicGroup.add(pastMarker);
+
+      const presentMarker = new THREE.LineSegments(
+        presentGeo,
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95 })
+      );
+      presentMarker.visible = false;
+      this.castDynamicGroup.add(presentMarker);
+
+      const futureMarker = new THREE.Mesh(
+        futureGeo,
+        new THREE.MeshBasicMaterial({ color: 0xe879f9, wireframe: true, transparent: true, opacity: 0.95 })
+      );
+      futureMarker.visible = false;
+      this.castDynamicGroup.add(futureMarker);
 
       this.castNodeVisuals.push({
         index: idx,
@@ -658,7 +675,9 @@ export class OracleScene3D {
         hitMesh,
         trailLine,
         launchRay,
-        apogeeMarker,
+        pastMarker,
+        presentMarker,
+        futureMarker,
       });
     });
 
@@ -776,15 +795,34 @@ export class OracleScene3D {
           // Desvanece raio inicial de lançamento após o disparo
           vis.launchRay.material.opacity = Math.max(0.08, 0.55 - node.age * 0.25);
 
-          // Marcador de Parada / Apogeu
-          if (node.apogeeReached && node.apogeePos) {
-            vis.apogeeMarker.visible = true;
-            vis.apogeeMarker.position.set(
-              node.apogeePos.x * CAST_SCALE,
-              node.apogeePos.y * CAST_SCALE,
-              node.apogeePos.z * CAST_SCALE
+          // Marcadores 3D dos 3 Marcos Temporais: Passado (+50%), Presente (0%), Futuro (-50% ou Órbita Estável)
+          if (node.past) {
+            vis.pastMarker.visible = true;
+            vis.pastMarker.position.set(
+              node.past.pos.x * CAST_SCALE,
+              node.past.pos.y * CAST_SCALE,
+              node.past.pos.z * CAST_SCALE
             );
-            vis.apogeeMarker.rotation.y = t * 1.4;
+            vis.pastMarker.rotation.y = t * 1.1;
+          }
+          if (node.present) {
+            vis.presentMarker.visible = true;
+            vis.presentMarker.position.set(
+              node.present.pos.x * CAST_SCALE,
+              node.present.pos.y * CAST_SCALE,
+              node.present.pos.z * CAST_SCALE
+            );
+            vis.presentMarker.rotation.y = -t * 0.8;
+          }
+          if (node.future) {
+            vis.futureMarker.visible = true;
+            vis.futureMarker.position.set(
+              node.future.pos.x * CAST_SCALE,
+              node.future.pos.y * CAST_SCALE,
+              node.future.pos.z * CAST_SCALE
+            );
+            vis.futureMarker.rotation.y = t * 1.5;
+            vis.futureMarker.rotation.x = t * 0.7;
           }
 
           constPts.push(new THREE.Vector3(wx, wy, wz));

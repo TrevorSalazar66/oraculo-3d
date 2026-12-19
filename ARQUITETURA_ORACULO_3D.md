@@ -26,7 +26,11 @@ No **Modo Tiragem**, não existe "entrar em blocos": a simulação opera diretam
 * **Dodecaedro de Lançamento (20 Vetores):** dentro do núcleo reside um dodecaedro regular invisível de **20 vértices/vetores unitários**. Cada nodo lançado recebe um **vetor único e distinto** dentre os 20 e uma **força inicial aleatória e única no intervalo `[200, 750]`**.
 * **Densidade Hierárquica Única por Bloco Indivisível:** cada bloco indivisível possui uma densidade `ρ` própria (calculada a partir de todo o caminho hierárquico `B1 → B2 → B3 → B4 → B5` que chega até ele), desacelerando continuamente o movimento do nodo.
 * **Vetor de Empurrão Celular Mínimo:** cada bloco indivisível exerce um empurrão mínimo em direção a uma de suas **6 faces (`±X, ±Y, ±Z`)**, determinado pelo significado celular daquele bloco. O acúmulo desses micro-desvios quebra a trajetória puramente radial e gera **momento angular orgânico**.
-* **Ciclo Animado Visível:** `Lançamento` → `Desaceleração` (pela densidade) → `Parada · Apogeu` → `Deriva Gravitacional` (atração `G = 100` + micro-empurrões) → `Órbita Estabilizada` ao redor do Núcleo.
+* **Escala e Exclusão Física do Nodo:** cada nodo é um **ponto mínimo menor que um bloco indivisível**, e cada bloco indivisível pode abrigar **no máximo 1 nodo simultaneamente** (exclusão celular estrita).
+* **Os 3 Marcos Temporais de Leitura por Nodo** *(calculados pela força residual projetada no vetor original de lançamento)*:
+  1. **Passado / Causa / Origem (`+50% F₀`):** o bloco indivisível onde o nodo atinge exatamente metade da força original de lançamento.
+  2. **Presente / Estado Atual (`0% F₀`):** o bloco indivisível onde o nodo perde toda a força original de lançamento.
+  3. **Futuro / Consequência (`-50% F₀` ou `Órbita Estável`):** o bloco indivisível onde o nodo atinge `-50%` da força original sob retorno gravitacional **ou** se estabiliza em **órbita previsível/loop permanente** em torno do núcleo.
 
 ### 2.2. Resolução Recursiva em 5 Camadas Simultâneas
 Uma única coordenada `(x, y, z)` resolve simultaneamente os 5 níveis fractais (do macro ao indivisível):
