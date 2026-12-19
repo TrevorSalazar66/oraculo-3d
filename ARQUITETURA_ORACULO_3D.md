@@ -47,8 +47,11 @@ Supercubo 3D (1.800 × 1.800 × 1.800 = 5.832.000.000 células)
 * Cada camada soma um vetor de leitura ao nodo, ponderado pela **intensidade local** (distância ao centro do subcubo daquela camada).
 * O contraste ou ressonância entre as 5 camadas de um mesmo nodo (ex.: *Fogo·Enxofre* + *Putrefação* + *2 de Copas* + *Isa* + *Oxum*) gera a gramática de **harmonia vs. atrito emergente**.
 
-### 2.3. Leitura em Constelação
-* Múltiplos nodos estacionam em pontos distintos do supercubo, formando uma **constelação 3D** cujas arestas (distância, eixo e ângulo entre nodos) conectam as leituras individuais em uma narrativa única.
+### 2.3. Constelações Emergentes Passo-a-Passo (Alcance + Afinidade Hierárquica)
+* **Quantidade de nodos lançados:** configurável em **múltiplos de 3** — **`6, 9, 12, 15, 18, 21, 24, 27, 30`** (até 20 em onda única pelos 20 vetores do dodecaedro; de 21 a 30 com 2ª onda defasada e forças garantidamente distintas).
+* **Alcance próprio por célula (`R`):** o caminho hierárquico `B1 → B5` da célula onde o nodo se encontra define seu raio de alcance de conexão (ex.: regiões expansivas como *Ar / Raio / Mercúrio* alcançam mais longe; regiões densas como *Terra / Sal / Núcleo / Goetia* têm alcance curto e íntimo).
+* **Conexão passo-a-passo modulada por afinidade:** dois nodos só se conectam se a distância entre eles estiver dentro da média dos seus alcances modulada pela **afinidade hierárquica** entre seus caminhos (`Ressonância`, `Afinidade`, `Limiar` ou `Tensão`), respeitando o limite de elos por nodo (evitando colapsar tudo numa única massa).
+* **Múltiplas Constelações + Estrelas Isoladas:** emergem naturalmente grupos distintos (**Constelação #1, #2, #3...**) e **Estrelas Isoladas** (forças autônomas), observáveis em **Ao Vivo**, **Passado (+50%)**, **Presente (0%)** ou **Futuro (-50% / Órbita)**.
 
 ### 2.4. Interface 3D Idealizada (Mobile-First)
 * Explorador 3D leve e otimizado para toque no celular:

@@ -13,8 +13,13 @@ import {
 } from './engine/interpreter.js';
 import {
   CORE_GRAVITY,
+  NODE_COUNT_OPTIONS,
   createCastSimulation,
 } from './engine/physics.js';
+import {
+  buildEmergingConstellations,
+  computeNodeReach,
+} from './engine/constellation.js';
 
 const NODE_DOT_COLORS = [
   '#38bdf8', '#fbbf24', '#f472b6', '#34d399', '#c084fc',
@@ -35,10 +40,12 @@ const state = {
   searchQuery: '',
 
   // Estado Modo Tiragem (Supercubo 1.800³)
-  castNodeCount: 5,
+  castNodeCount: 6,
   castSim: null,
   selectedCastNodeIdx: 0,
   castTimeSlot: 'present', // 'past' (+50%) | 'present' (0%) | 'future' (-50% / Órbita)
+  castConstellationSlot: 'present', // 'live' | 'past' | 'present' | 'future'
+  lastConstellationGraph: null,
   castTab: 'nodo', // 'nodo' | 'constelacao'
   showVectors: false,
 
@@ -83,7 +90,8 @@ const scene3d = new OracleScene3D(canvas, {
     renderTabs();
     renderSheetContent();
   },
-  onCastTick: () => {
+  onCastTick: (_sim, graph) => {
+    if (graph) state.lastConstellationGraph = graph;
     if (state.mode === 'cast') {
       updateCastLiveUI();
     }
@@ -144,9 +152,12 @@ function launchNewCast() {
   state.castSim = sim;
   state.selectedCastNodeIdx = 0;
   state.castTimeSlot = 'present';
+  state.castConstellationSlot = 'live';
   state.castTab = 'nodo';
 
+  scene3d.setConstellationMode('live');
   scene3d.startCastSimulation(sim);
+  state.lastConstellationGraph = scene3d.lastConstellationGraph;
   castPauseBtn.textContent = '⏸ Pausar';
   castSpeedBtn.textContent = '1× Vel';
 
@@ -311,10 +322,11 @@ function renderTabs() {
       });
     });
   } else {
+    const cCount = state.lastConstellationGraph ? state.lastConstellationGraph.constellations.length : 0;
     const nCount = state.castSim ? state.castSim.nodes.length : state.castNodeCount;
     sheetTabs.innerHTML = `
-      <button class="sheet-tab ${state.castTab === 'nodo' ? 'active' : ''}" data-tab="nodo">Nodo & Telemetria</button>
-      <button class="sheet-tab ${state.castTab === 'constelacao' ? 'active' : ''}" data-tab="constelacao">Constelação (${nCount})</button>
+      <button class="sheet-tab ${state.castTab === 'nodo' ? 'active' : ''}" data-tab="nodo">Nodo (${nCount})</button>
+      <button class="sheet-tab ${state.castTab === 'constelacao' ? 'active' : ''}" data-tab="constelacao">Constelações (${cCount})</button>
     `;
     sheetTabs.querySelectorAll('.sheet-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -653,12 +665,20 @@ function renderCastNodeTab() {
     })
     .join('');
 
-  const countChips = [3, 5, 7, 10]
+  const countChips = NODE_COUNT_OPTIONS
     .map(
       (cnt) =>
-        `<button class="chip ${state.castNodeCount === cnt ? 'selected' : ''}" data-castcnt="${cnt}">${cnt} nodos</button>`
+        `<button class="chip ${state.castNodeCount === cnt ? 'selected' : ''}" data-castcnt="${cnt}">${cnt}</button>`
     )
     .join('');
+
+  const nodeReach = computeNodeReach(resolved);
+  const graph = state.lastConstellationGraph;
+  const groupIdx = graph ? graph.nodeGroupMap[node.index] : -1;
+  const groupLabel =
+    groupIdx >= 0 && graph && graph.constellations[groupIdx]
+      ? `Constelação #${graph.constellations[groupIdx].id} (${graph.constellations[groupIdx].nodes.length} nodos)`
+      : 'Estrela Isolada';
 
   const slotMeta = {
     past: {
@@ -740,8 +760,16 @@ function renderCastNodeTab() {
         <div class="tel-v" id="live-face">${escapeHtml(node.currentFace.id)} (${node.currentNudge.toFixed(2)})</div>
       </div>
       <div class="tel-box">
+        <div class="tel-k">Alcance Celular</div>
+        <div class="tel-v">R ${nodeReach.radius} · ≤${nodeReach.maxLinks} elos</div>
+      </div>
+      <div class="tel-box" style="grid-column: span 2">
+        <div class="tel-k">Vínculo Atual</div>
+        <div class="tel-v">${escapeHtml(groupLabel)}</div>
+      </div>
+      <div class="tel-box">
         <div class="tel-k">Célula 1.800³</div>
-        <div class="tel-v" id="live-coord" style="font-family:monospace;font-size:10.5px">(${resolved.globalCoord.x},${resolved.globalCoord.y},${resolved.globalCoord.z})</div>
+        <div class="tel-v" id="live-coord" style="font-family:monospace;font-size:10px">(${resolved.globalCoord.x},${resolved.globalCoord.y},${resolved.globalCoord.z})</div>
       </div>
     </div>
 
@@ -750,7 +778,7 @@ function renderCastNodeTab() {
     </div>
 
     <div class="section-card">
-      <div class="section-head"><span class="section-title">Configurar Próximo Lançamento (20 Vetores · 1 Nodo/Bloco)</span></div>
+      <div class="section-head"><span class="section-title">Quantidade de Nodos (Múltiplos de 3: 6 a 30)</span></div>
       <div class="node-controls" style="margin-bottom:0">${countChips}</div>
     </div>
   `;
@@ -785,76 +813,147 @@ function renderCastConstellationTab() {
   }
 
   const sim = state.castSim;
-  // Para a síntese global da constelação, usa o Presente (0%) quando disponível ou posição atual
-  const presentResolvedList = sim.nodes.map(n => (n.present ? n.present.resolved : n.currentResolved));
-  const constellation = interpretConstellation(presentResolvedList);
+  const slot = state.castConstellationSlot;
 
-  const cardsHtml = sim.nodes
-    .map((node, idx) => {
-      const sel = idx === state.selectedCastNodeIdx;
-      const col = NODE_DOT_COLORS[idx % NODE_DOT_COLORS.length];
+  const items = sim.nodes.map((node) => {
+    let pos = node.pos;
+    let resolved = node.currentResolved;
+    if (slot === 'past' && node.past) { pos = node.past.pos; resolved = node.past.resolved; }
+    else if (slot === 'present' && node.present) { pos = node.present.pos; resolved = node.present.resolved; }
+    else if (slot === 'future' && node.future) { pos = node.future.pos; resolved = node.future.resolved; }
+    return { index: node.index, pos, resolved };
+  });
 
-      const fmtMark = (m) =>
-        m
-          ? `${escapeHtml(m.resolved.layers[0].cell.shortName)} › ${escapeHtml(m.resolved.layers[2].cell.shortName)} › <strong>${escapeHtml(m.resolved.layers[4].cell.name)}</strong>`
-          : '<span style="color:#64748b">aguardando...</span>';
+  const graph = buildEmergingConstellations(items);
+  state.lastConstellationGraph = graph;
 
-      const futureSub = node.future ? `(${escapeHtml(node.future.triggerLabel)})` : '';
-      const focusRes = (node.present || node.future || node.past)?.resolved || node.currentResolved;
-      const focusInterp = interpretPath(focusRes.layers.map(l => l.cell), focusRes.layers.map(l => l.intensity));
-
-      return `<div class="node-card ${sel ? 'selected' : ''}" data-ccard="${idx}">
-        <div class="node-card-head">
-          <span class="node-title" style="display:flex;align-items:center;gap:6px">
-            <span style="width:9px;height:9px;border-radius:50%;background:${col}"></span>
-            Nodo #${idx + 1} · V#${node.vectorId} · F₀=${node.initialForce}
-          </span>
-          <span class="phase-badge phase-${node.phase}">${escapeHtml(node.phaseLabel)}</span>
-        </div>
-
-        <div class="const-triad-rows">
-          <div class="const-triad-row">
-            <span class="const-triad-label" style="color:#fde68a">⏮ Passado</span>
-            <span>${fmtMark(node.past)}</span>
-          </div>
-          <div class="const-triad-row">
-            <span class="const-triad-label" style="color:#7dd3fc">⏺ Presente</span>
-            <span>${fmtMark(node.present)}</span>
-          </div>
-          <div class="const-triad-row">
-            <span class="const-triad-label" style="color:#f0abfc">⏭ Futuro</span>
-            <span>${fmtMark(node.future)} <span style="color:#c4b5fd;font-size:10px">${futureSub}</span></span>
-          </div>
-        </div>
-
-        <details class="node-details" ${sel ? 'open' : ''}>
-          <summary>▾ Ler Síntese do Presente (${escapeHtml(focusInterp.chemistry.badge.split(' / ')[0])})</summary>
-          <div class="node-details-body">
-            <div>${escapeHtml(focusInterp.layeredNarrative)}</div>
-            ${focusInterp.specialNuance ? `<div class="nuance-box" style="margin-top:2px">${escapeHtml(focusInterp.specialNuance)}</div>` : ''}
-            <div><strong style="color:#86efac">Em fluxo:</strong> ${escapeHtml(focusInterp.possibilities.flow)}</div>
-            <div><strong style="color:#fdba74">Sob atrito/saturação:</strong> ${escapeHtml(focusInterp.possibilities.tension)}</div>
-          </div>
-        </details>
-      </div>`;
-    })
+  const slotButtons = [
+    ['live', 'Ao Vivo'],
+    ['past', '⏮ Passado'],
+    ['present', '⏺ Presente'],
+    ['future', '⏭ Futuro'],
+  ]
+    .map(
+      ([id, label]) =>
+        `<button class="chip ${slot === id ? 'selected' : ''}" data-cslot="${id}">${label}</button>`
+    )
     .join('');
+
+  const countChips = NODE_COUNT_OPTIONS
+    .map(
+      (cnt) =>
+        `<button class="chip ${state.castNodeCount === cnt ? 'selected' : ''}" data-castcnt2="${cnt}">${cnt}</button>`
+    )
+    .join('');
+
+  const constCardsHtml =
+    graph.constellations.length === 0
+      ? `<div class="empty-state">Nenhuma constelação formada ainda neste instante — os nodos estão além do alcance mútuo de suas células. Aguarde a deriva gravitacional ou aumente o número de nodos (ex.: 12, 18 ou 24).</div>`
+      : graph.constellations
+          .map((c) => {
+            const membersHtml = c.nodes
+              .map((nIdx) => {
+                const it = items[nIdx];
+                const r = graph.nodeReaches[nIdx].radius;
+                return `<button class="member-chip" data-jumpnode="${nIdx}">
+                  N#${nIdx + 1} · ${escapeHtml(it.resolved.layers[0].cell.shortName)} › ${escapeHtml(it.resolved.layers[4].cell.shortName)} <span style="color:#94a3b8;font-weight:600">(R${r})</span>
+                </button>`;
+              })
+              .join('');
+
+            const edgesHtml = c.edges
+              .map(
+                (e) => `<div class="edge-row">
+                  <span><strong>N#${e.a + 1} ↔ N#${e.b + 1}</strong> · d=${e.dist} / alc=${e.effectiveReach} · ${escapeHtml(e.affinity.reason)}</span>
+                  <span class="edge-kind edge-${e.affinity.kind}">${escapeHtml(e.affinity.kind)}</span>
+                </div>`
+              )
+              .join('');
+
+            const memberResList = c.nodes.map(i => items[i].resolved);
+            const cInterp = interpretConstellation(memberResList);
+
+            return `<div class="const-group-card" style="border-left:3px solid ${c.color}">
+              <div class="const-group-head">
+                <span class="const-group-title">
+                  <span class="const-color-bar" style="background:${c.color}"></span>
+                  Constelação #${c.id} (${c.nodes.length} nodos)
+                </span>
+                <span class="tag" style="padding:2px 7px;font-size:10px">${escapeHtml(c.dominantElement)} · ${escapeHtml(c.dominantTria)}</span>
+              </div>
+              <p class="section-body" style="font-size:11.5px;color:#cbd5e1">${escapeHtml(cInterp.overview)}</p>
+              <div class="member-chips">${membersHtml}</div>
+              <div class="edge-list">${edgesHtml}</div>
+            </div>`;
+          })
+          .join('');
+
+  const isolatedHtml =
+    graph.isolated.length > 0
+      ? `<div class="section-card">
+          <div class="section-head">
+            <span class="section-title">Estrelas Isoladas (${graph.isolated.length}) — Forças Autônomas</span>
+          </div>
+          <p class="section-body" style="font-size:11.5px;color:#94a3b8;margin-bottom:6px">
+            Nodos cujo alcance hierárquico não cruzou nenhum vizinho neste marco — atuam como forças independentes na leitura:
+          </p>
+          <div class="member-chips">
+            ${graph.isolated
+              .map((nIdx) => {
+                const it = items[nIdx];
+                const r = graph.nodeReaches[nIdx].radius;
+                return `<button class="member-chip" data-jumpnode="${nIdx}">
+                  ✦ N#${nIdx + 1} · ${escapeHtml(it.resolved.layers[0].cell.shortName)} › ${escapeHtml(it.resolved.layers[4].cell.shortName)} <span style="color:#94a3b8">(R${r})</span>
+                </button>`;
+              })
+              .join('')}
+          </div>
+        </div>`
+      : '';
 
   sheetContent.innerHTML = `
     <div class="constellation-overview">
-      <strong>Constelação Temporal (G=${CORE_GRAVITY} · ${sim.nodes.length} Nodos · 1 Nodo/Bloco):</strong><br/>
-      ${escapeHtml(constellation.overview)}
+      <strong>Constelações Emergentes (${sim.nodes.length} nodos):</strong>
+      ${graph.constellations.length} constelação(ões) formada(s) · ${graph.edges.length} elo(s) passo-a-passo · ${graph.isolated.length} estrela(s) isolada(s).
     </div>
-    ${cardsHtml}
+
+    <div class="node-controls" style="margin-bottom:8px">
+      <span class="filter-label">Marco 3D</span>
+      ${slotButtons}
+    </div>
+
+    ${constCardsHtml}
+    ${isolatedHtml}
+
+    <div class="section-card">
+      <div class="section-head"><span class="section-title">Lançar em Múltiplos de 3 (6 a 30 nodos)</span></div>
+      <div class="node-controls" style="margin-bottom:0">${countChips}</div>
+    </div>
   `;
 
-  sheetContent.querySelectorAll('[data-ccard]').forEach((card) => {
-    card.addEventListener('click', (e) => {
-      if (e.target.closest('summary')) return;
-      const idx = Number(card.dataset.ccard);
-      state.selectedCastNodeIdx = idx;
-      scene3d.highlightCastNode(idx);
+  sheetContent.querySelectorAll('[data-cslot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.castConstellationSlot = btn.dataset.cslot;
+      scene3d.setConstellationMode(state.castConstellationSlot);
       renderCastConstellationTab();
+    });
+  });
+
+  sheetContent.querySelectorAll('[data-jumpnode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.jumpnode);
+      state.selectedCastNodeIdx = idx;
+      state.castTab = 'nodo';
+      scene3d.highlightCastNode(idx);
+      renderTabs();
+      renderSheetContent();
+    });
+  });
+
+  sheetContent.querySelectorAll('[data-castcnt2]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.castNodeCount = Number(btn.dataset.castcnt2);
+      launchNewCast();
     });
   });
 }

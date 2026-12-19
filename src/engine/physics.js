@@ -112,35 +112,55 @@ export function sampleCellPhysics(x, y, z) {
   };
 }
 
-export function createCastSimulation(count = 5) {
-  const n = Math.max(1, Math.min(20, count));
+export const NODE_COUNT_OPTIONS = [6, 9, 12, 15, 18, 21, 24, 27, 30];
 
-  // Embaralha os 20 vetores do dodecaedro sem repetição
-  const pool = [...DODECAHEDRON_VECTORS];
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
+export function createCastSimulation(count = 6) {
+  const n = Math.max(3, Math.min(30, count));
+
+  // Embaralha os 20 vetores do dodecaedro (até 20: 100% únicos; 21..30: 2ª onda defasada com forças distintas)
+  const shuffleVecs = () => {
+    const arr = [...DODECAHEDRON_VECTORS];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  };
+
+  const wave1 = shuffleVecs();
+  const wave2 = shuffleVecs();
+  const chosenVecs = [];
+  for (let i = 0; i < n; i++) {
+    chosenVecs.push(i < 20 ? wave1[i] : wave2[i - 20]);
   }
-  const chosenVecs = pool.slice(0, n);
 
-  // Forças iniciais distintas em [200, 750]
+  // Forças iniciais distintas em [200, 750] (e se um vetor repetir na 2ª onda, garante ΔF₀ >= 80)
   const usedForces = new Set();
+  const vecForceMap = new Map();
   const forces = [];
   for (let i = 0; i < n; i++) {
+    const vid = chosenVecs[i].id;
+    const prevF = vecForceMap.get(vid);
     let f;
     let tries = 0;
     do {
       f = Math.round(LAUNCH_FORCE_MIN + Math.random() * (LAUNCH_FORCE_MAX - LAUNCH_FORCE_MIN));
       tries++;
-    } while (usedForces.has(f) && tries < 50);
+    } while (
+      (usedForces.has(f) || (prevF !== undefined && Math.abs(f - prevF) < 85)) &&
+      tries < 80
+    );
     usedForces.add(f);
+    vecForceMap.set(vid, f);
     forces.push(f);
   }
 
   const occupiedStart = new Set();
   const nodes = chosenVecs.map((vec, idx) => {
     const initialForce = forces[idx];
-    const startR = 16;
+    const wave = idx < 20 ? 1 : 2;
+    const launchDelay = wave === 1 ? 0 : 0.22; // 2ª onda sai 220ms depois para nunca colidir no núcleo
+    const startR = wave === 1 ? 16 : 24;
     let x = vec.x * startR;
     let y = vec.y * startR;
     let z = vec.z * startR;
@@ -149,9 +169,9 @@ export function createCastSimulation(count = 5) {
     let sample = sampleCellPhysics(x, y, z);
     let key = `${sample.resolved.globalCoord.x},${sample.resolved.globalCoord.y},${sample.resolved.globalCoord.z}`;
     while (occupiedStart.has(key)) {
-      x += vec.x * 1.5;
-      y += vec.y * 1.5;
-      z += vec.z * 1.5;
+      x += vec.x * 1.6;
+      y += vec.y * 1.6;
+      z += vec.z * 1.6;
       sample = sampleCellPhysics(x, y, z);
       key = `${sample.resolved.globalCoord.x},${sample.resolved.globalCoord.y},${sample.resolved.globalCoord.z}`;
     }
@@ -159,6 +179,8 @@ export function createCastSimulation(count = 5) {
 
     return {
       index: idx,
+      wave,
+      launchDelay,
       vectorId: vec.id,
       launchVec: vec,
       initialForce,
@@ -174,21 +196,16 @@ export function createCastSimulation(count = 5) {
       maxRadius: startR,
       currentSpeed: initialForce,
       currentRadius: startR,
-      forceRatio: 1.0, // (vel · launchVec) / initialForce -> inicia em +1.0 (+100%)
+      forceRatio: 1.0,
       currentDensity: sample.density,
       currentFace: sample.face,
       currentNudge: sample.nudgeForce,
       currentResolved: sample.resolved,
 
-      // === OS 3 MARCOS TEMPORAIS DE LEITURA ===
-      // 1) Passado / Causa / Origem: força original cai para +50%
-      past: null,      // { pos, resolved, time, speed, radius, density, forceRatio }
-      // 2) Presente / Atual: força original chega a 0%
-      present: null,   // { pos, resolved, time, speed, radius, density, forceRatio }
-      // 3) Futuro / Consequência: -50% da força original OU Órbita Estável
-      future: null,    // { pos, resolved, time, speed, radius, density, forceRatio, trigger: 'neg50' | 'stable_orbit', triggerLabel }
+      past: null,
+      present: null,
+      future: null,
 
-      // Métricas de detecção de órbita estável (variação padronizada / loop previsível)
       orbitLocked: false,
       radiusHistory: [],
       orbitStableSeconds: 0,
@@ -258,6 +275,7 @@ export function stepCastSimulation(sim, rawDt) {
     sim.time += dt;
 
     for (const node of sim.nodes) {
+      if (sim.time < (node.launchDelay || 0)) continue;
       node.age += dt;
       const { x, y, z } = node.pos;
       const rSq = x * x + y * y + z * z;
@@ -347,6 +365,7 @@ export function stepCastSimulation(sim, rawDt) {
 
     // 8) Avaliação dos 3 Marcos Temporais de Leitura (+50%, 0%, -50% ou Órbita Estável)
     for (const node of sim.nodes) {
+      if (sim.time < (node.launchDelay || 0)) continue;
       const newR = Math.hypot(node.pos.x, node.pos.y, node.pos.z);
       const speed = Math.hypot(node.vel.x, node.vel.y, node.vel.z);
       node.currentRadius = newR;

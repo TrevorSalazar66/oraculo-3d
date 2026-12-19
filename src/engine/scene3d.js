@@ -6,6 +6,7 @@ import {
   HALF_SPAN,
   stepCastSimulation,
 } from './physics.js';
+import { buildEmergingConstellations } from './constellation.js';
 
 const CAST_HALF_WORLD = 4.2; // [-900, +900] -> [-4.2, +4.2] no mundo 3D
 const CAST_SCALE = CAST_HALF_WORLD / HALF_SPAN;
@@ -39,7 +40,10 @@ export class OracleScene3D {
     // Estado visual do Modo Tiragem (Supercubo 1.800³)
     this.castSim = null;
     this.castNodeVisuals = [];
-    this.castConstellationLine = null;
+    this.castConstellationSegments = null;
+    this.castReachSphere = null;
+    this.castConstellationMode = 'live'; // 'live' | 'past' | 'present' | 'future'
+    this.lastConstellationGraph = null;
     this.castCoreMesh = null;
     this.castDodecaMesh = null;
     this.castVectorsGroup = null;
@@ -47,6 +51,7 @@ export class OracleScene3D {
     this.selectedCastNodeIdx = null;
     this._lastClock = performance.now();
     this._lastTelemetryPush = 0;
+    this._lastConstellationPush = 0;
 
     this._initThree();
     this._buildCastEnvironment();
@@ -307,6 +312,11 @@ export class OracleScene3D {
     if (this.castVectorsGroup) {
       this.castVectorsGroup.visible = show;
     }
+  }
+
+  setConstellationMode(mode) {
+    this.castConstellationMode = mode;
+    this._recomputeCastConstellations(true);
   }
 
   resize() {
@@ -576,7 +586,9 @@ export class OracleScene3D {
   startCastSimulation(sim) {
     this._clearGroup(this.castDynamicGroup);
     this.castNodeVisuals = [];
-    this.castConstellationLine = null;
+    this.castConstellationSegments = null;
+    this.castReachSphere = null;
+    this.lastConstellationGraph = null;
     this.castSim = sim;
     this.selectedCastNodeIdx = 0;
 
@@ -681,17 +693,104 @@ export class OracleScene3D {
       });
     });
 
-    // Linhas dinâmicas da constelação unindo todos os nodos
+    // Segmentos dinâmicos de múltiplas constelações emergentes (coloridos por constelação!)
     const constGeo = new THREE.BufferGeometry();
     const constMat = new THREE.LineBasicMaterial({
-      color: 0xe2e8f0,
+      vertexColors: true,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.88,
     });
-    this.castConstellationLine = new THREE.Line(constGeo, constMat);
-    this.castDynamicGroup.add(this.castConstellationLine);
+    this.castConstellationSegments = new THREE.LineSegments(constGeo, constMat);
+    this.castDynamicGroup.add(this.castConstellationSegments);
+
+    // Esfera sutil de alcance de conexão do nodo selecionado
+    const reachGeo = new THREE.SphereGeometry(1, 20, 14);
+    const reachEdges = new THREE.EdgesGeometry(reachGeo, 20);
+    const reachMat = new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+    this.castReachSphere = new THREE.LineSegments(reachEdges, reachMat);
+    this.castReachSphere.visible = false;
+    this.castDynamicGroup.add(this.castReachSphere);
 
     this.highlightCastNode(0);
+    this._recomputeCastConstellations(true);
+  }
+
+  _getNodeSampleForConstellation(node) {
+    const m = this.castConstellationMode;
+    if (m === 'past' && node.past) return { pos: node.past.pos, resolved: node.past.resolved };
+    if (m === 'present' && node.present) return { pos: node.present.pos, resolved: node.present.resolved };
+    if (m === 'future' && node.future) return { pos: node.future.pos, resolved: node.future.resolved };
+    return { pos: node.pos, resolved: node.currentResolved };
+  }
+
+  _recomputeCastConstellations(force = false) {
+    if (!this.castSim || !this.castConstellationSegments) return;
+    const items = this.castSim.nodes.map((node) => {
+      const s = this._getNodeSampleForConstellation(node);
+      return { index: node.index, pos: s.pos, resolved: s.resolved };
+    });
+
+    const graph = buildEmergingConstellations(items);
+    this.lastConstellationGraph = graph;
+
+    // Atualiza geometria LineSegments com cor própria para cada constelação emergente
+    const edgeCount = graph.edges.length;
+    const posArr = new Float32Array(edgeCount * 6);
+    const colArr = new Float32Array(edgeCount * 6);
+    const tmpCol = new THREE.Color();
+
+    for (let i = 0; i < edgeCount; i++) {
+      const e = graph.edges[i];
+      const pa = items[e.a].pos;
+      const pb = items[e.b].pos;
+      const off = i * 6;
+      posArr[off] = pa.x * CAST_SCALE;
+      posArr[off + 1] = pa.y * CAST_SCALE;
+      posArr[off + 2] = pa.z * CAST_SCALE;
+      posArr[off + 3] = pb.x * CAST_SCALE;
+      posArr[off + 4] = pb.y * CAST_SCALE;
+      posArr[off + 5] = pb.z * CAST_SCALE;
+
+      tmpCol.set(e.color);
+      colArr[off] = tmpCol.r;
+      colArr[off + 1] = tmpCol.g;
+      colArr[off + 2] = tmpCol.b;
+      colArr[off + 3] = tmpCol.r;
+      colArr[off + 4] = tmpCol.g;
+      colArr[off + 5] = tmpCol.b;
+    }
+
+    this.castConstellationSegments.geometry.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    this.castConstellationSegments.geometry.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+    this.castConstellationSegments.geometry.computeBoundingSphere();
+
+    // Atualiza esfera de alcance do nodo selecionado
+    if (this.castReachSphere && this.selectedCastNodeIdx !== null) {
+      const idx = this.selectedCastNodeIdx;
+      const item = items[idx];
+      const reach = graph.nodeReaches[idx];
+      if (item && reach) {
+        this.castReachSphere.visible = true;
+        this.castReachSphere.position.set(
+          item.pos.x * CAST_SCALE,
+          item.pos.y * CAST_SCALE,
+          item.pos.z * CAST_SCALE
+        );
+        this.castReachSphere.scale.setScalar(reach.radius * CAST_SCALE);
+        const gIdx = graph.nodeGroupMap[idx];
+        const colHex = gIdx >= 0 ? graph.constellations[gIdx].color : '#94a3b8';
+        this.castReachSphere.material.color.set(colHex);
+      }
+    }
+
+    if (force) {
+      this.onCastTick(this.castSim, graph);
+    }
   }
 
   highlightCastNode(idx) {
@@ -700,14 +799,17 @@ export class OracleScene3D {
       const sel = i === idx;
       v.mesh.scale.setScalar(sel ? 1.38 : 1.0);
       v.haloMat.opacity = sel ? 0.72 : 0.36;
-      v.trailLine.material.opacity = sel ? 0.95 : 0.42;
+      v.trailLine.material.opacity = sel ? 0.95 : 0.34;
     });
+    this._recomputeCastConstellations(false);
   }
 
   clearCastSimulation() {
     this._clearGroup(this.castDynamicGroup);
     this.castNodeVisuals = [];
-    this.castConstellationLine = null;
+    this.castConstellationSegments = null;
+    this.castReachSphere = null;
+    this.lastConstellationGraph = null;
     this.castSim = null;
     this.selectedCastNodeIdx = null;
   }
@@ -768,7 +870,6 @@ export class OracleScene3D {
       if (this.castSim) {
         stepCastSimulation(this.castSim, dt);
 
-        const constPts = [];
         this.castSim.nodes.forEach((node, idx) => {
           const vis = this.castNodeVisuals[idx];
           if (!vis) return;
@@ -792,10 +893,8 @@ export class OracleScene3D {
             vis.trailLine.geometry.computeBoundingSphere();
           }
 
-          // Desvanece raio inicial de lançamento após o disparo
-          vis.launchRay.material.opacity = Math.max(0.08, 0.55 - node.age * 0.25);
+          vis.launchRay.material.opacity = Math.max(0.06, 0.50 - node.age * 0.25);
 
-          // Marcadores 3D dos 3 Marcos Temporais: Passado (+50%), Presente (0%), Futuro (-50% ou Órbita Estável)
           if (node.past) {
             vis.pastMarker.visible = true;
             vis.pastMarker.position.set(
@@ -824,18 +923,18 @@ export class OracleScene3D {
             vis.futureMarker.rotation.y = t * 1.5;
             vis.futureMarker.rotation.x = t * 0.7;
           }
-
-          constPts.push(new THREE.Vector3(wx, wy, wz));
         });
 
-        if (this.castConstellationLine && constPts.length >= 2) {
-          this.castConstellationLine.geometry.setFromPoints([...constPts, constPts[0]]);
+        // Recalcula constelações emergentes por alcance + afinidade a ~6 Hz (super fluido e leve)
+        if (now - this._lastConstellationPush >= 160) {
+          this._lastConstellationPush = now;
+          this._recomputeCastConstellations(false);
         }
 
-        // Notifica UI de telemetria a ~5 Hz para manter DOM ultraleve no celular
+        // Notifica UI de telemetria a ~5 Hz
         if (now - this._lastTelemetryPush >= 200) {
           this._lastTelemetryPush = now;
-          this.onCastTick(this.castSim);
+          this.onCastTick(this.castSim, this.lastConstellationGraph);
         }
       }
     }
