@@ -1,6 +1,6 @@
 import { BLOCKS, getCellAt } from './data/index.js';
 import { OracleScene3D } from './engine/scene3d.js';
-import { NODE_COUNT_OPTIONS, createCastSimulation } from './engine/physics.js';
+import { NODE_COUNT_OPTIONS, advanceCastStage, createCastSimulation } from './engine/physics.js';
 import {
   renderBlocoTab,
   renderBreadcrumb,
@@ -31,8 +31,8 @@ const state = {
   castNodeCount: 6,
   castSim: null,
   selectedCastNodeIdx: 0,
-  castTimeSlot: 'present', // 'past' (+50%) | 'present' (0%) | 'future' (-50% / Órbita)
-  castConstellationSlot: 'present', // 'live' | 'past' | 'present' | 'future'
+  castTimeSlot: 'past', // 'past' (+50%) | 'present' (0%) | 'future' (-50% / Órbita)
+  castConstellationSlot: 'past', // 'past' | 'present' | 'future'
   lastConstellationGraph: null,
   castTab: 'nodo', // 'nodo' | 'constelacao'
   showVectors: false,
@@ -86,6 +86,24 @@ const scene3d = new OracleScene3D(dom.canvas, {
     if (graph) state.lastConstellationGraph = graph;
     if (state.mode === 'cast') {
       updateCastLiveUI(uiCtx);
+    }
+  },
+  onStagePause: (sim) => {
+    if (sim.stage === 'at_past') {
+      state.castTimeSlot = 'past';
+      state.castConstellationSlot = 'past';
+    } else if (sim.stage === 'at_present') {
+      state.castTimeSlot = 'present';
+      state.castConstellationSlot = 'present';
+    } else if (sim.stage === 'at_future') {
+      state.castTimeSlot = 'future';
+      state.castConstellationSlot = 'future';
+    }
+    state.lastConstellationGraph = scene3d.lastConstellationGraph;
+    syncCastHudButtons();
+    if (state.mode === 'cast') {
+      renderTabs();
+      renderSheetContent();
     }
   },
 });
@@ -147,6 +165,35 @@ function setAppMode(mode) {
   }
 }
 
+function syncCastHudButtons() {
+  const sim = state.castSim;
+  if (sim && sim.stagePaused) {
+    dom.castLaunchBtn.textContent = '▶ Prosseguir';
+    dom.castLaunchBtn.classList.remove('primary');
+    dom.castLaunchBtn.classList.add('proceed');
+
+    const stageLabels = {
+      at_past: { btn: '⏸ Passado', tip: 'Prosseguir até o marco Presente (0% F₀)' },
+      at_present: { btn: '⏸ Presente', tip: 'Prosseguir até o marco Futuro (-50% / Órbita)' },
+      at_future: { btn: '⏸ Futuro', tip: 'Prosseguir livremente indefinidamente até pausar' },
+    };
+    const meta = stageLabels[sim.stage] || { btn: '⏸ Travado', tip: 'Prosseguir simulação' };
+    dom.castLaunchBtn.title = meta.tip;
+    dom.castPauseBtn.textContent = meta.btn;
+    dom.castPauseBtn.classList.add('active');
+    return;
+  }
+
+  dom.castLaunchBtn.textContent = `✦ Lançar (${state.castNodeCount})`;
+  dom.castLaunchBtn.title = `Lançar nova leitura com ${state.castNodeCount} nodos`;
+  dom.castLaunchBtn.classList.add('primary');
+  dom.castLaunchBtn.classList.remove('proceed');
+
+  const isPaused = Boolean(sim && sim.paused);
+  dom.castPauseBtn.textContent = isPaused ? '▶ Retomar' : '⏸ Pausar';
+  dom.castPauseBtn.classList.toggle('active', isPaused);
+}
+
 function renderCastCountBar() {
   if (!dom.castCountPills) return;
   dom.castCountPills.innerHTML = NODE_COUNT_OPTIONS
@@ -161,30 +208,50 @@ function renderCastCountBar() {
       launchNewCast();
     });
   });
-  dom.castLaunchBtn.textContent = `✦ Lançar (${state.castNodeCount})`;
+  syncCastHudButtons();
 }
 
 function launchNewCast() {
   const sim = createCastSimulation(state.castNodeCount);
   state.castSim = sim;
   state.selectedCastNodeIdx = 0;
-  state.castTimeSlot = 'present';
-  state.castConstellationSlot = 'live';
+  state.castTimeSlot = 'past';
+  state.castConstellationSlot = 'past';
   state.castTab = 'nodo';
 
-  scene3d.setConstellationMode('live');
+  scene3d.setConstellationMode('past');
   scene3d.startCastSimulation(sim);
   state.lastConstellationGraph = scene3d.lastConstellationGraph;
 
   renderCastCountBar();
-  dom.castPauseBtn.textContent = '⏸ Pausar';
-  dom.castPauseBtn.classList.remove('active');
   dom.castSpeedBtn.textContent = '1× Vel';
   dom.castSpeedBtn.classList.remove('active');
 
   setSheetExpanded(false);
   renderTabs();
   renderSheetContent();
+}
+
+function handleLaunchOrProceed() {
+  const sim = state.castSim;
+  if (sim && sim.stagePaused) {
+    const nextStage = advanceCastStage(sim);
+    if (nextStage === 'to_present') {
+      state.castTimeSlot = 'present';
+      state.castConstellationSlot = 'present';
+      scene3d.setConstellationMode('present');
+    } else if (nextStage === 'to_future') {
+      state.castTimeSlot = 'future';
+      state.castConstellationSlot = 'future';
+      scene3d.setConstellationMode('future');
+    }
+    state.lastConstellationGraph = scene3d.lastConstellationGraph;
+    syncCastHudButtons();
+    renderTabs();
+    renderSheetContent();
+    return;
+  }
+  launchNewCast();
 }
 
 // ===== MODO EXPLORAR =====
@@ -303,13 +370,12 @@ dom.filterToggleBtn.addEventListener('click', () => {
 
 dom.resetCamBtn.addEventListener('click', () => scene3d.resetCamera());
 
-dom.castLaunchBtn.addEventListener('click', launchNewCast);
+dom.castLaunchBtn.addEventListener('click', handleLaunchOrProceed);
 
 dom.castPauseBtn.addEventListener('click', () => {
-  if (!state.castSim) return;
+  if (!state.castSim || state.castSim.stagePaused) return;
   state.castSim.paused = !state.castSim.paused;
-  dom.castPauseBtn.textContent = state.castSim.paused ? '▶ Retomar' : '⏸ Pausar';
-  dom.castPauseBtn.classList.toggle('active', state.castSim.paused);
+  syncCastHudButtons();
   if (state.castSim.paused) renderSheetContent();
 });
 

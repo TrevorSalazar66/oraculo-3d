@@ -17,6 +17,7 @@ import {
   DODECAHEDRON_VECTORS,
   LAUNCH_FORCE_MAX,
   LAUNCH_FORCE_MIN,
+  advanceCastStage,
   createCastSimulation,
   stepCastSimulation,
 } from '../src/engine/physics.js';
@@ -67,52 +68,95 @@ test('Fidelidade bit-a-bit de perfis semânticos, resolução 3D e busca após o
   assert.equal(hSearch, '0f39697476a7f53c437d4d0f844936c968c8316fe5e6b51286fcd112ce500982');
 });
 
-test('Motor físico: dodecaedro, forças válidas, exclusão celular e marcos temporais', () => {
+test('Motor físico: trava nos 3 marcos (Passado, Presente, Futuro) e prossegue indefinidamente depois', () => {
   assert.equal(DODECAHEDRON_VECTORS.length, 20);
-  const sim = createCastSimulation(12);
-  assert.equal(sim.nodes.length, 12);
+  const sim = createCastSimulation(30);
+  assert.equal(sim.nodes.length, 30);
+  assert.equal(sim.stage, 'to_past');
+  assert.equal(sim.stagePaused, false);
 
-  const seenVectors = new Set();
-  for (const n of sim.nodes) {
+  const seenWave1Vectors = new Set();
+  for (let i = 0; i < 20; i++) {
+    const n = sim.nodes[i];
     assert.ok(n.initialForce >= LAUNCH_FORCE_MIN && n.initialForce <= LAUNCH_FORCE_MAX);
-    assert.ok(!seenVectors.has(n.vectorId));
-    seenVectors.add(n.vectorId);
+    assert.ok(!seenWave1Vectors.has(n.vectorId));
+    seenWave1Vectors.add(n.vectorId);
   }
 
-  // Avança simulação por ~6 segundos virtuais (180 frames de 33ms)
-  for (let step = 0; step < 180; step++) {
-    stepCastSimulation(sim, 1 / 30);
-    // Verifica exclusão estrita de 1 nodo por bloco indivisível
-    const occupied = new Set();
-    for (const n of sim.nodes) {
-      const g = n.currentResolved.globalCoord;
-      const key = `${g.x},${g.y},${g.z}`;
-      assert.ok(!occupied.has(key), `Colisão celular detectada em ${key}`);
-      occupied.add(key);
+  const runUntilStagePause = (maxSteps = 900) => {
+    for (let step = 0; step < maxSteps && !sim.stagePaused; step++) {
+      stepCastSimulation(sim, 1 / 30);
+      const occupied = new Set();
+      for (const n of sim.nodes) {
+        const g = n.currentResolved.globalCoord;
+        const key = `${g.x},${g.y},${g.z}`;
+        assert.ok(!occupied.has(key), `Colisão celular detectada em ${key}`);
+        occupied.add(key);
+      }
     }
-  }
+  };
 
-  const pastCount = sim.nodes.filter(n => n.past !== null).length;
-  const presentCount = sim.nodes.filter(n => n.present !== null).length;
-  assert.ok(pastCount > 0, 'Pelo menos um nodo deve atingir +50% (Passado)');
-  assert.ok(presentCount > 0, 'Pelo menos um nodo deve atingir 0% (Presente)');
+  // 1) Trava automaticamente quando TODOS os 30 nodos marcam Passado (+50%)
+  runUntilStagePause();
+  assert.equal(sim.stage, 'at_past');
+  assert.equal(sim.paused, true);
+  assert.equal(sim.stagePaused, true);
+  assert.equal(sim.nodes.filter(n => n.past !== null).length, 30);
+
+  // 2) Prosseguir -> Presente (0%)
+  assert.equal(advanceCastStage(sim), 'to_present');
+  assert.equal(sim.paused, false);
+  runUntilStagePause();
+  assert.equal(sim.stage, 'at_present');
+  assert.equal(sim.paused, true);
+  assert.equal(sim.stagePaused, true);
+  assert.equal(sim.nodes.filter(n => n.present !== null).length, 30);
+
+  // 3) Prosseguir -> Futuro (-50% ou Órbita Estável)
+  assert.equal(advanceCastStage(sim), 'to_future');
+  runUntilStagePause(1500);
+  assert.equal(sim.stage, 'at_future');
+  assert.equal(sim.paused, true);
+  assert.equal(sim.stagePaused, true);
+  assert.equal(sim.nodes.filter(n => n.future !== null).length, 30);
+
+  // 4) Prosseguir após Futuro -> modo livre indefinido (não trava mais sozinho)
+  assert.equal(advanceCastStage(sim), 'free');
+  const timeBeforeFree = sim.time;
+  for (let i = 0; i < 120; i++) stepCastSimulation(sim, 1 / 30);
+  assert.equal(sim.stage, 'free');
+  assert.equal(sim.paused, false);
+  assert.equal(sim.stagePaused, false);
+  assert.ok(sim.time > timeBeforeFree + 2);
 });
 
-test('Constelações emergentes e interpretador de caminho', () => {
+test('Constelações emergentes nos 3 pontos temporais e interpretador de caminho', () => {
   const sim = createCastSimulation(18);
-  for (let i = 0; i < 60; i++) stepCastSimulation(sim, 1 / 30);
+  for (let i = 0; i < 600 && !sim.stagePaused; i++) stepCastSimulation(sim, 1 / 30);
+  assert.equal(sim.stage, 'at_past');
 
-  const items = sim.nodes.map(n => ({ index: n.index, pos: n.pos, resolved: n.currentResolved }));
-  const graph = buildEmergingConstellations(items);
+  // Constelação parcial (simulando alguns nodos ainda pendentes)
+  const partialItems = sim.nodes.map((n, idx) =>
+    idx < 6 ? { index: n.index, pos: n.past.pos, resolved: n.past.resolved } : null
+  );
+  const partialGraph = buildEmergingConstellations(partialItems);
+  assert.equal(partialGraph.readyCount, 6);
+  const partialGrouped = partialGraph.constellations.reduce((acc, c) => acc + c.nodes.length, 0);
+  assert.equal(partialGrouped + partialGraph.isolated.length, 6);
+
+  // Constelação completa no ponto temporal Passado
+  const pastItems = sim.nodes.map(n => ({ index: n.index, pos: n.past.pos, resolved: n.past.resolved }));
+  const graph = buildEmergingConstellations(pastItems);
+  assert.equal(graph.readyCount, 18);
 
   const groupedCount = graph.constellations.reduce((acc, c) => acc + c.nodes.length, 0);
   assert.equal(groupedCount + graph.isolated.length, 18);
 
-  const chain = items[0].resolved.layers.map(l => l.cell);
-  const interp = interpretPath(chain, items[0].resolved.layers.map(l => l.intensity));
+  const chain = pastItems[0].resolved.layers.map(l => l.cell);
+  const interp = interpretPath(chain, pastItems[0].resolved.layers.map(l => l.intensity));
   assert.equal(interp.stack.length, 5);
   assert.ok(interp.layeredNarrative.length > 20);
 
-  const cInterp = interpretConstellation(items.slice(0, 3).map(it => it.resolved));
+  const cInterp = interpretConstellation(pastItems.slice(0, 3).map(it => it.resolved));
   assert.ok(cInterp.overview.length > 10);
 });

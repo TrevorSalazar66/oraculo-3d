@@ -25,6 +25,7 @@ export class OracleScene3D {
     this.onSelectCell = callbacks.onSelectCell || (() => {});
     this.onSelectNode = callbacks.onSelectNode || (() => {});
     this.onCastTick = callbacks.onCastTick || (() => {});
+    this.onStagePause = callbacks.onStagePause || (() => {});
 
     this.mode = 'explore'; // 'explore' | 'cast'
     this.explosion = 0.25;
@@ -44,7 +45,7 @@ export class OracleScene3D {
     this.castNodeVisuals = [];
     this.castConstellationSegments = null;
     this.castReachSphere = null;
-    this.castConstellationMode = 'live'; // 'live' | 'past' | 'present' | 'future'
+    this.castConstellationMode = 'past'; // 'past' | 'present' | 'future'
     this.lastConstellationGraph = null;
     this.castCoreMesh = null;
     this.castDodecaMesh = null;
@@ -760,17 +761,17 @@ export class OracleScene3D {
 
   _getNodeSampleForConstellation(node) {
     const m = this.castConstellationMode;
-    if (m === 'past' && node.past) return { pos: node.past.pos, resolved: node.past.resolved };
-    if (m === 'present' && node.present) return { pos: node.present.pos, resolved: node.present.resolved };
-    if (m === 'future' && node.future) return { pos: node.future.pos, resolved: node.future.resolved };
-    return { pos: node.pos, resolved: node.currentResolved };
+    if (m === 'past') return node.past ? { pos: node.past.pos, resolved: node.past.resolved } : null;
+    if (m === 'present') return node.present ? { pos: node.present.pos, resolved: node.present.resolved } : null;
+    if (m === 'future') return node.future ? { pos: node.future.pos, resolved: node.future.resolved } : null;
+    return null;
   }
 
   _recomputeCastConstellations(force = false) {
     if (!this.castSim || !this.castConstellationSegments) return;
     const items = this.castSim.nodes.map((node) => {
       const s = this._getNodeSampleForConstellation(node);
-      return { index: node.index, pos: s.pos, resolved: s.resolved };
+      return s ? { index: node.index, pos: s.pos, resolved: s.resolved } : null;
     });
 
     const graph = buildEmergingConstellations(items);
@@ -825,6 +826,8 @@ export class OracleScene3D {
         const gIdx = graph.nodeGroupMap[idx];
         const colHex = gIdx >= 0 ? graph.constellations[gIdx].color : '#94a3b8';
         this.castReachSphere.material.color.set(colHex);
+      } else {
+        this.castReachSphere.visible = false;
       }
     }
 
@@ -908,6 +911,7 @@ export class OracleScene3D {
 
       // Passo físico real do Modo Tiragem
       if (this.castSim) {
+        const wasStagePaused = this.castSim.stagePaused;
         stepCastSimulation(this.castSim, dt);
 
         this.castSim.nodes.forEach((node, idx) => {
@@ -967,16 +971,25 @@ export class OracleScene3D {
           }
         });
 
-        // Recalcula constelações emergentes por alcance + afinidade a ~6 Hz (super fluido e leve)
-        if (now - this._lastConstellationPush >= 160) {
-          this._lastConstellationPush = now;
-          this._recomputeCastConstellations(false);
-        }
+        // Detecta trava automática ao completar Passado / Presente / Futuro de todos os nodos
+        if (!wasStagePaused && this.castSim.stagePaused) {
+          if (this.castSim.stage === 'at_past') this.castConstellationMode = 'past';
+          else if (this.castSim.stage === 'at_present') this.castConstellationMode = 'present';
+          else if (this.castSim.stage === 'at_future') this.castConstellationMode = 'future';
+          this._recomputeCastConstellations(true);
+          this.onStagePause(this.castSim);
+        } else {
+          // Recalcula constelações emergentes por alcance + afinidade a ~6 Hz (super fluido e leve)
+          if (now - this._lastConstellationPush >= 160) {
+            this._lastConstellationPush = now;
+            this._recomputeCastConstellations(false);
+          }
 
-        // Notifica UI de telemetria a ~5 Hz
-        if (now - this._lastTelemetryPush >= 200) {
-          this._lastTelemetryPush = now;
-          this.onCastTick(this.castSim, this.lastConstellationGraph);
+          // Notifica UI de telemetria a ~5 Hz
+          if (now - this._lastTelemetryPush >= 200) {
+            this._lastTelemetryPush = now;
+            this.onCastTick(this.castSim, this.lastConstellationGraph);
+          }
         }
       }
     }

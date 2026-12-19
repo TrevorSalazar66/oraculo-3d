@@ -203,12 +203,16 @@ export function computePairAffinity(reachA, reachB, resA, resB) {
  */
 export function buildEmergingConstellations(items) {
   const n = items.length;
-  const nodeReaches = items.map(it => computeNodeReach(it.resolved));
+  const nodeReaches = items.map(it => (it ? computeNodeReach(it.resolved) : null));
+  let readyCount = 0;
 
   // 1) Coleta todos os pares dentro do alcance efetivo modulado por afinidade
   const candidates = [];
   for (let i = 0; i < n; i++) {
+    if (!items[i]) continue;
+    readyCount++;
     for (let j = i + 1; j < n; j++) {
+      if (!items[j]) continue;
       const pi = items[i].pos;
       const pj = items[j].pos;
       const dist = Math.hypot(pi.x - pj.x, pi.y - pj.y, pi.z - pj.z);
@@ -276,7 +280,7 @@ export function buildEmergingConstellations(items) {
   const nodeGroupMap = new Array(n).fill(-1);
 
   for (let i = 0; i < n; i++) {
-    if (visited[i]) continue;
+    if (!items[i] || visited[i]) continue;
     const comp = [];
     const queue = [i];
     visited[i] = true;
@@ -337,5 +341,6 @@ export function buildEmergingConstellations(items) {
     constellations,
     isolated,
     nodeGroupMap,
+    readyCount,
   };
 }

@@ -220,9 +220,31 @@ export function createCastSimulation(count = 6) {
     gravity: CORE_GRAVITY,
     time: 0,
     paused: false,
+    stage: 'to_past', // 'to_past' | 'at_past' | 'to_present' | 'at_present' | 'to_future' | 'at_future' | 'free'
+    stagePaused: false,
     speedMultiplier: 1,
     nodes,
   };
+}
+
+/**
+ * Avança manualmente do marco travado atual para o próximo estágio da tiragem:
+ * at_past -> to_present -> at_present -> to_future -> at_future -> free (indefinido)
+ */
+export function advanceCastStage(sim) {
+  if (!sim) return null;
+  if (sim.stage === 'at_past') {
+    sim.stage = 'to_present';
+  } else if (sim.stage === 'at_present') {
+    sim.stage = 'to_future';
+  } else if (sim.stage === 'at_future') {
+    sim.stage = 'free';
+  } else {
+    return sim.stage;
+  }
+  sim.stagePaused = false;
+  sim.paused = false;
+  return sim.stage;
 }
 
 // Constantes calibradas para [-900, +900]³ com G = 100 e F₀ ∈ [200, 750]
@@ -505,6 +527,26 @@ export function stepCastSimulation(sim, rawDt) {
         node.phase = 'orbiting';
         node.phaseLabel = node.future.trigger === 'neg50' ? 'Futuro -50% · Órbita' : 'Órbita Estável';
       }
+    }
+
+    // 9) Trava automática quando TODOS os nodos marcam o ponto temporal do estágio atual
+    if (sim.stage === 'to_past' && sim.nodes.every(n => n.past !== null)) {
+      sim.stage = 'at_past';
+      sim.paused = true;
+      sim.stagePaused = true;
+      break;
+    }
+    if (sim.stage === 'to_present' && sim.nodes.every(n => n.present !== null)) {
+      sim.stage = 'at_present';
+      sim.paused = true;
+      sim.stagePaused = true;
+      break;
+    }
+    if (sim.stage === 'to_future' && sim.nodes.every(n => n.future !== null)) {
+      sim.stage = 'at_future';
+      sim.paused = true;
+      sim.stagePaused = true;
+      break;
     }
   }
 

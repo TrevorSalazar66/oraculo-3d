@@ -21,7 +21,7 @@ function getBestAvailableResolved(node, castTimeSlot) {
 function buildConstellationSig(graph) {
   if (!graph) return '';
   const groups = graph.constellations.map(c => c.nodes.join(',')).join('|');
-  return `${graph.constellations.length}:${graph.edges.length}:${graph.isolated.length}:${groups}`;
+  return `${graph.readyCount ?? 0}:${graph.constellations.length}:${graph.edges.length}:${graph.isolated.length}:${groups}`;
 }
 
 function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
@@ -113,9 +113,9 @@ export function updateCastLiveUI(ctx) {
     constTabBtn.textContent = `Constelações (${state.lastConstellationGraph.constellations.length})`;
   }
 
-  // Se o usuário está na aba de Constelações, só re-renderiza quando a topologia mudar (preservando scroll)
+  // Se o usuário está na aba de Constelações, só re-renderiza quando a topologia do marco mudar (preservando scroll)
   if (state.castTab === 'constelacao') {
-    if (state.castConstellationSlot === 'live' && state.lastConstellationGraph) {
+    if (state.lastConstellationGraph) {
       const sig = buildConstellationSig(state.lastConstellationGraph);
       if (dom.sheetContent.dataset.constSig !== sig) {
         const prevScroll = dom.sheetContent.scrollTop;
@@ -321,7 +321,12 @@ export function renderCastNodeTab(ctx) {
 
   dom.sheetContent.querySelectorAll('[data-slot]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.castTimeSlot = btn.dataset.slot;
+      const slot = btn.dataset.slot;
+      state.castTimeSlot = slot;
+      state.castConstellationSlot = slot;
+      scene3d.setConstellationMode(slot);
+      state.lastConstellationGraph = scene3d.lastConstellationGraph;
+      actions.renderTabs();
       renderCastNodeTab(ctx);
     });
   });
@@ -342,26 +347,35 @@ export function renderCastConstellationTab(ctx) {
   }
 
   const sim = state.castSim;
-  const slot = state.castConstellationSlot;
+  const slot = ['past', 'present', 'future'].includes(state.castConstellationSlot)
+    ? state.castConstellationSlot
+    : 'past';
+  state.castConstellationSlot = slot;
+
+  const totalNodes = sim.nodes.length;
+  const pastReady = sim.nodes.filter(n => n.past !== null).length;
+  const presentReady = sim.nodes.filter(n => n.present !== null).length;
+  const futureReady = sim.nodes.filter(n => n.future !== null).length;
 
   const items = sim.nodes.map((node) => {
-    let pos = node.pos;
-    let resolved = node.currentResolved;
-    if (slot === 'past' && node.past) { pos = node.past.pos; resolved = node.past.resolved; }
-    else if (slot === 'present' && node.present) { pos = node.present.pos; resolved = node.present.resolved; }
-    else if (slot === 'future' && node.future) { pos = node.future.pos; resolved = node.future.resolved; }
-    return { index: node.index, pos, resolved };
+    const mark = getMilestoneForSlot(node, slot);
+    return mark ? { index: node.index, pos: mark.pos, resolved: mark.resolved } : null;
   });
 
   const graph = buildEmergingConstellations(items);
   state.lastConstellationGraph = graph;
   dom.sheetContent.dataset.constSig = buildConstellationSig(graph);
 
+  const slotTitleMap = {
+    past: 'Passado (+50% F₀)',
+    present: 'Presente (0% F₀)',
+    future: 'Futuro (-50% / Órbita)',
+  };
+
   const slotButtons = [
-    ['live', 'Ao Vivo'],
-    ['past', '⏮ Passado'],
-    ['present', '⏺ Presente'],
-    ['future', '⏭ Futuro'],
+    ['past', `⏮ Passado (${pastReady}/${totalNodes})`],
+    ['present', `⏺ Presente (${presentReady}/${totalNodes})`],
+    ['future', `⏭ Futuro (${futureReady}/${totalNodes})`],
   ]
     .map(
       ([id, label]) =>
@@ -377,9 +391,11 @@ export function renderCastConstellationTab(ctx) {
     .join('');
 
   const constCardsHtml =
-    graph.constellations.length === 0
-      ? `<div class="empty-state">Nenhuma constelação formada ainda neste instante — os nodos estão além do alcance mútuo de suas células. Aguarde a deriva gravitacional ou aumente o número de nodos (ex.: 12, 18 ou 24).</div>`
-      : graph.constellations
+    graph.readyCount === 0
+      ? `<div class="empty-state">Aguardando os nodos marcarem <strong>${slotTitleMap[slot]}</strong> para formar as constelações deste ponto temporal.</div>`
+      : graph.constellations.length === 0
+        ? `<div class="empty-state">Nenhuma constelação formada em <strong>${slotTitleMap[slot]}</strong> (${graph.readyCount}/${totalNodes} nodos marcados) — os nodos estão além do alcance mútuo de suas células neste marco.</div>`
+        : graph.constellations
           .map((c) => {
             const membersHtml = c.nodes
               .map((nIdx) => {
@@ -443,12 +459,12 @@ export function renderCastConstellationTab(ctx) {
 
   dom.sheetContent.innerHTML = `
     <div class="constellation-overview">
-      <strong>Constelações Emergentes (${sim.nodes.length} nodos):</strong>
-      ${graph.constellations.length} constelação(ões) formada(s) · ${graph.edges.length} elo(s) passo-a-passo · ${graph.isolated.length} estrela(s) isolada(s).
+      <strong>Constelações · ${slotTitleMap[slot]} (${graph.readyCount}/${totalNodes} nodos):</strong>
+      ${graph.constellations.length} constelação(ões) · ${graph.edges.length} elo(s) passo-a-passo · ${graph.isolated.length} estrela(s) isolada(s).
     </div>
 
     <div class="node-controls" style="margin-bottom:8px">
-      <span class="filter-label">Marco 3D</span>
+      <span class="filter-label">Marco</span>
       ${slotButtons}
     </div>
 
@@ -464,7 +480,9 @@ export function renderCastConstellationTab(ctx) {
   dom.sheetContent.querySelectorAll('[data-cslot]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.castConstellationSlot = btn.dataset.cslot;
+      state.castTimeSlot = btn.dataset.cslot;
       scene3d.setConstellationMode(state.castConstellationSlot);
+      actions.renderTabs();
       renderCastConstellationTab(ctx);
     });
   });
