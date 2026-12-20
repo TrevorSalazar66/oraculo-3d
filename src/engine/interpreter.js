@@ -326,21 +326,34 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
   };
 }
 
+function extractEssence(desc = '', maxLen = 88) {
+  if (!desc) return '';
+  const clean = desc.replace(/\s+/g, ' ').trim();
+  const firstClause = clean.split(/[.;]/)[0].trim();
+  if (firstClause.length <= maxLen) return firstClause;
+  return `${firstClause.slice(0, maxLen - 1).trim()}…`;
+}
+
 /**
- * Síntese geral de uma constelação de múltiplos nodos disparados
+ * Síntese geral de uma constelação ou marco de múltiplos nodos disparados.
+ * Aceita opcionalmente `nodeNumbers` (1-based) para nomear exatamente os pontos críticos.
  */
-export function interpretConstellation(firedNodes) {
+export function interpretConstellation(firedNodes, nodeNumbers = null) {
   if (!firedNodes || firedNodes.length === 0) return null;
 
   const triaCount = { enxofre: 0, mercurio: 0, sal: 0 };
   const elemCount = {};
-  let highSatCount = 0;
+  const criticalNodes = [];
 
   const nodeSummaries = firedNodes.map((node, idx) => {
     const chain = node.layers.map(l => l.cell);
     const intensities = node.layers.map(l => l.intensity);
-    const interp = interpretPath(chain, intensities);
+    const localVecs = node.layers.map(l => l.localVec);
+    const interp = interpretPath(chain, intensities, localVecs);
+    const nodeNumber = nodeNumbers && nodeNumbers[idx] != null ? nodeNumbers[idx] : idx + 1;
 
+    const b1Cell = node.layers[0].cell;
+    const b5Cell = node.layers[node.layers.length - 1].cell;
     const b1Prof = interp.stack[0].profile;
     triaCount[b1Prof.tria] = (triaCount[b1Prof.tria] || 0) + 1;
     elemCount[b1Prof.elementLabel] = (elemCount[b1Prof.elementLabel] || 0) + 1;
@@ -350,11 +363,40 @@ export function interpretConstellation(firedNodes) {
     for (const l of node.layers) {
       if (l.intensity > peakLayer.intensity) peakLayer = l;
     }
-    if (peakLayer.intensity >= 75 || interp.chemistry.kind === 'saturacao' || interp.chemistry.kind === 'atrito_extremo') {
-      highSatCount++;
+
+    const reasons = [];
+    if (peakLayer.intensity >= 75) {
+      reasons.push(`pico ${peakLayer.intensity}% em B${peakLayer.level} (${peakLayer.cell.shortName})`);
+    }
+    if (interp.chemistry.kind === 'saturacao') {
+      reasons.push('Ressonância Máxima / Saturação');
+    } else if (interp.chemistry.kind === 'atrito_extremo') {
+      reasons.push('Atrito Polar / Choque de Regimes');
+    }
+    if (interp.angularPolarity.score <= -0.45) {
+      reasons.push(`Detrimento angular (${interp.angularPolarity.score})`);
     }
 
-    return { idx, interp, peakLayer };
+    if (reasons.length > 0) {
+      criticalNodes.push({
+        idx,
+        nodeNumber,
+        b1Short: b1Cell.shortName || b1Cell.name,
+        b5Name: b5Cell.name,
+        b5Short: b5Cell.shortName || b5Cell.name,
+        b5Category: b5Cell.category,
+        b5Essence: extractEssence(b5Cell.description, 80),
+        peakLayerLevel: peakLayer.level,
+        peakIntensity: peakLayer.intensity,
+        chemistryKind: interp.chemistry.kind,
+        chemistryBadge: interp.chemistry.badge,
+        polarityScore: interp.angularPolarity.score,
+        polarityLabel: interp.angularPolarity.polarityLabel,
+        reason: reasons.join(' · '),
+      });
+    }
+
+    return { idx, nodeNumber, interp, peakLayer };
   });
 
   const dominantTria = Object.entries(triaCount).sort((a, b) => b[1] - a[1])[0];
@@ -366,16 +408,23 @@ export function interpretConstellation(firedNodes) {
     sal: 'Sal (cristalização / estrutura concreta)',
   };
 
-  const overview = `Constelação de ${firedNodes.length} nodos com predominância de ${triaMap[dominantTria[0]]} (${dominantTria[1]}/${firedNodes.length}) e foco elemental em ${dominantElem[0]} (${dominantElem[1]}). ${
-    highSatCount > 0
-      ? `Há ${highSatCount} ponto(s) de alta concentração ou atrito entre camadas — observe esses nodos como os eixos críticos da leitura.`
-      : 'A distribuição entre camadas está equilibrada, favorecendo fluxo e integração sem saturação excessiva.'
-  }`;
+  let criticalText = 'A distribuição entre camadas está equilibrada, favorecendo fluxo e integração sem saturação excessiva.';
+  if (criticalNodes.length > 0) {
+    const listed = criticalNodes
+      .map(c => `N#${c.nodeNumber} (${c.b5Short} em ${c.b1Short}: ${c.reason})`)
+      .join('; ');
+    criticalText = `Há ${criticalNodes.length} ponto(s) crítico(s) de alta concentração ou atrito: ${listed}.`;
+  }
+
+  const overview = `${firedNodes.length} nodos com predominância de ${triaMap[dominantTria[0]]} (${dominantTria[1]}/${firedNodes.length}) e foco elemental em ${dominantElem[0]} (${dominantElem[1]}). ${criticalText}`;
 
   return {
     overview,
     triaCount,
+    elemCount,
+    dominantTria: dominantTria[0],
     dominantElem: dominantElem[0],
+    criticalNodes,
     nodeSummaries,
   };
 }

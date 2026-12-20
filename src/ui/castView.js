@@ -5,10 +5,13 @@ import { buildEmergingConstellations, computeNodeReach } from '../engine/constel
 import { interpretConstellation, interpretPath } from '../engine/interpreter.js';
 import { FACE_META, FACE_ORDER, evaluateTemporalArc } from '../engine/interactions.js';
 import {
+  SYMBOL_LEGEND,
+  buildCastAnalytics,
   buildCellDepthReading,
   buildConstellationDepthReading,
   buildExternalReferences,
   buildSynthesisDepthReading,
+  interpretLaunchForce,
 } from '../engine/depth.js';
 import {
   NODE_DOT_COLORS,
@@ -70,11 +73,42 @@ function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
   const depthReading = buildCellDepthReading(leafCell, res.layers.length, interp);
   const extLinks = buildExternalReferences(leafCell, res.layers.length);
 
+  // Fichas completas das 5 camadas herdadas (B1 → B5) com leitura 4D e links externos
+  const inheritedCardsHtml = res.layers
+    .map((l, idx) => {
+      const subChain = chain.slice(0, idx + 1);
+      const subInts = intensities.slice(0, idx + 1);
+      const subVecs = localVecs.slice(0, idx + 1);
+      const subInterp = interpretPath(subChain, subInts, subVecs);
+      const subDepth = buildCellDepthReading(l.cell, l.level, idx > 0 ? subInterp : null);
+      const subLinks = buildExternalReferences(l.cell, l.level);
+      const stackItem = interp.stack[idx];
+      const aspTxt = stackItem?.aspect
+        ? ` · ${stackItem.aspect.symbol} ${stackItem.aspect.angle}° ${stackItem.aspect.name}`
+        : '';
+      const opTxt = stackItem?.interaction
+        ? ` · ${stackItem.interaction.symbol} ${stackItem.interaction.shortLabel}`
+        : '';
+      return `<details class="layer-deep-details">
+        <summary class="layer-deep-summary">
+          <span><strong>B${l.level} · ${escapeHtml(l.cell.name)}</strong> <span style="color:#94a3b8;font-weight:400">(${escapeHtml(l.cell.category)} · ${l.intensity}%${escapeHtml(aspTxt)}${escapeHtml(opTxt)})</span></span>
+          <span class="depth-chevron">▾</span>
+        </summary>
+        <div class="layer-deep-body">
+          <p class="section-body" style="margin-bottom:5px">${escapeHtml(l.cell.description)}</p>
+          ${stackItem?.effect ? `<p class="section-body" style="font-size:11.5px;color:#cbd5e1;margin-bottom:6px"><strong>Papel na pilha:</strong> ${escapeHtml(stackItem.effect)}</p>` : ''}
+          ${renderFourDimensionsHtml(subDepth, `4 Dimensões · B${l.level} (${l.cell.shortName})`, false)}
+          ${renderExternalRefsHtml(subLinks, l.cell.name)}
+        </div>
+      </details>`;
+    })
+    .join('');
+
   return `
     <div class="section-card">
       <div class="section-head">
         <span class="section-title">${escapeHtml(slotTitle)} · 5 Camadas</span>
-        <span class="chem-badge" style="background:${ang.polarityColor}">${escapeHtml(ang.polarityLabel)}</span>
+        <span class="chem-badge" style="background:${ang.polarityColor}">${escapeHtml(ang.polarityLabel)} (${ang.score > 0 ? '+' : ''}${ang.score})</span>
       </div>
       ${triggerNote ? `<div style="font-size:11px;color:#93c5fd;margin-bottom:7px">${escapeHtml(triggerNote)}</div>` : ''}
       ${layersHtml}
@@ -101,6 +135,14 @@ function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
     </div>
 
     ${renderFourDimensionsHtml(depthReading, `Leitura Aprofundada da Face Herdada · ${pure.name}`, true)}
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">Fichas Completas das 5 Camadas Herdadas (B1 → B5)</span>
+        <span class="tag" style="padding:2px 7px;font-size:10px">Toque para expandir</span>
+      </div>
+      <div class="layer-deep-list">${inheritedCardsHtml}</div>
+    </div>
 
     <div class="section-card">
       <div class="section-head"><span class="section-title">Possibilidades de Interpretação</span></div>
@@ -303,24 +345,34 @@ export function renderCastNodeTab(ctx) {
       ? `Constelação #${graph.constellations[groupIdx].id} (${graph.constellations[groupIdx].nodes.length} nodos · ${nodeField ? `${nodeField.occupiedCount}/6 faces` : ''})`
       : 'Estrela Isolada (0/6 faces)';
 
+  const f0Interp = interpretLaunchForce(node.initialForce);
+  const slotMark = getMilestoneForSlot(node, state.castTimeSlot);
+  const activeFocus = slotMark?.dominantFocus || node.currentFocus;
+  const focusNote = activeFocus
+    ? ` Foco gravitacional dominante: ${activeFocus.label} (${Math.round((activeFocus.pullShare || 0) * 100)}% da tração).`
+    : '';
+  const wanderNote = node.wandererPeak && node.wandererPeak.maxShare >= 0.12
+    ? ` Perturbação de Errante #${node.wandererPeak.id} (${node.wandererPeak.pattern}): pico de ${Math.round(node.wandererPeak.maxShare * 100)}% em t=${node.wandererPeak.time}s.`
+    : '';
+
   const slotMeta = {
     past: {
       title: 'Passado · Causa / Origem (+50% F₀)',
       note: node.past
-        ? `Registrado em t=${node.past.time.toFixed(2)}s quando o nodo atingiu +50% da força original (r=${Math.round(node.past.radius)}, ρ=${node.past.density.toFixed(2)}).`
-        : 'Ainda em lançamento — aguardando atingir +50% da força original.',
+        ? `Registrado em t=${node.past.time.toFixed(2)}s (+50% F₀, r=${Math.round(node.past.radius)}, ρ=${node.past.density.toFixed(2)}). ${f0Interp.summary}${focusNote}${wanderNote}`
+        : `Ainda em lançamento — aguardando atingir +50% da força original. ${f0Interp.summary}`,
     },
     present: {
       title: 'Presente · Estado Atual (0% F₀)',
       note: node.present
-        ? `Registrado em t=${node.present.time.toFixed(2)}s quando o nodo perdeu 100% da força original de lançamento (r=${Math.round(node.present.radius)}, ρ=${node.present.density.toFixed(2)}).`
-        : 'Aguardando a perda total (0%) da força original — exibindo bloco atual ao vivo.',
+        ? `Registrado em t=${node.present.time.toFixed(2)}s (0% F₀, r=${Math.round(node.present.radius)}, ρ=${node.present.density.toFixed(2)}). ${f0Interp.summary}${focusNote}${wanderNote}`
+        : `Aguardando a perda total (0%) da força original — exibindo bloco atual ao vivo. ${f0Interp.summary}`,
     },
     future: {
       title: 'Futuro · Consequência (-50% / Órbita)',
       note: node.future
-        ? `Gatilho: ${node.future.triggerLabel} em t=${node.future.time.toFixed(2)}s (r=${Math.round(node.future.radius)}, ρ=${node.future.density.toFixed(2)}).`
-        : 'Aguardando retorno a -50% de F₀ ou estabilização em órbita previsível — exibindo posição atual ao vivo.',
+        ? `Gatilho: ${node.future.triggerLabel} em t=${node.future.time.toFixed(2)}s (r=${Math.round(node.future.radius)}, ρ=${node.future.density.toFixed(2)}).${focusNote}${wanderNote}`
+        : `Aguardando retorno a -50% de F₀ ou estabilização em órbita previsível — exibindo posição atual ao vivo.${focusNote}`,
     },
   }[state.castTimeSlot];
 
@@ -385,6 +437,14 @@ export function renderCastNodeTab(ctx) {
       <div class="tel-box">
         <div class="tel-k">Alcance · Faces</div>
         <div class="tel-v">R ${nodeReach.radius} · ${nodeField ? nodeField.occupiedCount : 0}/6 faces</div>
+      </div>
+      <div class="tel-box" style="grid-column: span 2">
+        <div class="tel-k">Foco Gravitacional Dominante</div>
+        <div class="tel-v">${escapeHtml(activeFocus ? `${activeFocus.label} (${Math.round((activeFocus.pullShare || 0) * 100)}%)` : `Núcleo Central (G=${sim.gravity})`)}</div>
+      </div>
+      <div class="tel-box">
+        <div class="tel-k">Impulso F₀</div>
+        <div class="tel-v">${node.initialForce} · ${escapeHtml(f0Interp.band)}</div>
       </div>
       <div class="tel-box" style="grid-column: span 2">
         <div class="tel-k">Vínculo Atual</div>
@@ -532,7 +592,7 @@ export function renderCastConstellationTab(ctx) {
               .join('');
 
             const memberResList = c.nodes.map(i => items[i].resolved);
-            const cInterp = interpretConstellation(memberResList);
+            const cInterp = interpretConstellation(memberResList, c.nodes.map(i => i + 1));
             const dyn = c.dynamics;
             const cDepth = buildConstellationDepthReading(c, items, graph);
 
@@ -633,7 +693,8 @@ function summarizeMilestone(sim, slot) {
   });
   const graph = buildEmergingConstellations(items);
   const resolvedList = readyNodes.map(n => getMilestoneForSlot(n, slot).resolved);
-  const overview = resolvedList.length > 0 ? interpretConstellation(resolvedList) : null;
+  const readyNodeNums = readyNodes.map(n => n.index + 1);
+  const overview = resolvedList.length > 0 ? interpretConstellation(resolvedList, readyNodeNums) : null;
 
   let polSum = 0;
   for (const res of resolvedList) {
@@ -655,19 +716,69 @@ function summarizeMilestone(sim, slot) {
   return { readyCount: readyNodes.length, total: sim.nodes.length, graph, overview, avgPol, polLabel, items };
 }
 
-function buildReadingExportText(sim, question, sPast, sPres, sFut, synthDepth) {
+function renderSymbolLegendHtml() {
+  const opsHtml = SYMBOL_LEGEND.operators
+    .map(o => `<div class="legend-row"><strong>${escapeHtml(o.symbol)} ${escapeHtml(o.name)}:</strong> ${escapeHtml(o.meaning)}</div>`)
+    .join('');
+  const aspHtml = SYMBOL_LEGEND.aspects
+    .map(a => `<div class="legend-row"><strong>${escapeHtml(a.symbol)} ${escapeHtml(a.angle)} ${escapeHtml(a.name)}</strong> (${escapeHtml(a.polarity)}): ${escapeHtml(a.meaning)}</div>`)
+    .join('');
+  const polHtml = SYMBOL_LEGEND.polarityScale.bands
+    .map(b => `<div class="legend-row"><strong>${escapeHtml(b.range)} · ${escapeHtml(b.label)}:</strong> ${escapeHtml(b.desc)}</div>`)
+    .join('');
+  const physHtml = SYMBOL_LEGEND.physics
+    .map(p => `<div class="legend-row"><strong>${escapeHtml(p.sym)}:</strong> ${escapeHtml(p.meaning)}</div>`)
+    .join('');
+
+  return `<details class="depth-details">
+    <summary class="depth-summary">
+      <span>🧭 Legenda de Símbolos, Aspectos 3D, Polaridade (-1 a +1) & Física</span>
+      <span class="depth-chevron">▾</span>
+    </summary>
+    <div class="legend-body">
+      <div class="legend-group-title">4 Operadores Relacionais</div>
+      ${opsHtml}
+      <div class="legend-group-title">6 Aspectos Angulares 3D</div>
+      ${aspHtml}
+      <div class="legend-group-title">Escala de Polaridade Angular (${escapeHtml(SYMBOL_LEGEND.polarityScale.range)})</div>
+      ${polHtml}
+      <div class="legend-group-title">Parâmetros Físicos & Faces Cúbicas</div>
+      ${physHtml}
+    </div>
+  </details>`;
+}
+
+function buildReadingExportText(sim, question, sPast, sPres, sFut, synthDepth, analytics) {
   const lines = [];
-  lines.push('# Oráculo Procedural 3D — Registro de Leitura');
+  lines.push('# Oráculo Procedural 3D — Registro Completo de Leitura');
   if (question && question.trim()) lines.push(`**Intenção / Pergunta:** ${question.trim()}`);
-  lines.push(`**Nodos lançados:** ${sim.nodes.length} · **Supercubo:** 1.800³ (Núcleo G=${sim.gravity} · B1 G=35 · Errantes G=10)`);
+  lines.push(`**Nodos lançados:** ${sim.nodes.length} · **Supercubo:** 1.800³ (Núcleo G=${sim.gravity} · 26 Focos B1 G=35 · 3 Errantes G=10)`);
+  lines.push('');
+
+  lines.push('## Legenda de Símbolos & Escalas');
+  lines.push('- **Operadores:** `▲` Potencializa · `▲!` Satura (excesso) · `■` Restringe · `⚖` Equilibra · `◈` Modifica');
+  lines.push('- **Aspectos 3D:** `☌ 0°` Conjunção (+1.0) · `⚹ 60°` Sextil (+0.6) · `□ 90°` Quadratura (-0.8) · `△ 120°` Trígono (+0.9) · `⚻ 150°` Quincúncio (-0.3) · `☍ 180°` Oposição (-1.0)');
+  lines.push('- **Escala de Polaridade Angular (`-1.00` a `+1.00`):** `+0.45..+1.00` Exaltação · `+0.05..+0.44` Abertura · `-0.44..+0.04` Prova/Atrito · `-1.00..-0.45` Detrimento/Sombra');
+  lines.push('- **Física:** `F₀` (350–920) impulso inicial · `0/6f..6/6f` faces ocupadas do cubo · `ρ` densidade do bloco');
   lines.push('');
 
   if (synthDepth) {
-    lines.push('## Síntese Profunda em 4 Dimensões');
+    lines.push('## Síntese Profunda em 4 Dimensões (Específica desta Tiragem)');
     lines.push(`- **Prática:** ${synthDepth.pratica}`);
     lines.push(`- **Esotérica & Alquímica:** ${synthDepth.esoterica}`);
     lines.push(`- **Psicológica & Arquetípica:** ${synthDepth.psicologica}`);
     lines.push(`- **Filosófica:** ${synthDepth.filosofica}`);
+    lines.push('');
+  }
+
+  if (analytics) {
+    const pr = analytics.physicsReport;
+    lines.push(`## Física Interpretada da Tiragem (${analytics.activeSlotLabel})`);
+    lines.push(`- **Maior impulso inicial (F₀ máx):** N#${pr.f0Max.nodeNumber} ${pr.f0Max.b5Short} (F₀=${pr.f0Max.f0} → ${pr.f0Max.b1Short}, r=${pr.f0Max.radius}) — ${pr.f0Max.interpretation.summary}`);
+    lines.push(`- **Menor impulso inicial (F₀ mín):** N#${pr.f0Min.nodeNumber} ${pr.f0Min.b5Short} (F₀=${pr.f0Min.f0} → ${pr.f0Min.b1Short}, r=${pr.f0Min.radius}) — ${pr.f0Min.interpretation.summary}`);
+    lines.push(`- **Capturas no Núcleo Central (G=${pr.coreGravity}):** ${pr.focusGroups.core.length} nodo(s)${pr.focusGroups.core.length ? ` — ${pr.focusGroups.core.map(x => `N#${x.nodeNumber} ${x.b5Short}`).join(', ')}` : ''}`);
+    lines.push(`- **Capturas nos 26 Focos B1 (G=35):** ${pr.focusGroups.b1.length} nodo(s)${pr.focusGroups.b1.length ? ` — ${pr.focusGroups.b1.map(x => `N#${x.nodeNumber} ${x.b5Short} [${x.sectorName || x.b1Short}]`).join(', ')}` : ''}`);
+    lines.push(`- **Influência direta dos 3 Focos Errantes (G=10):** ${pr.wandererPerturbed.length} nodo(s)${pr.wandererPerturbed.length ? ` — ${pr.wandererPerturbed.map(w => `N#${w.nodeNumber} ${w.b5Short} via Errante #${w.wandererId} (${w.pattern}, pico ${w.maxSharePct}%)`).join('; ')}` : ' (nenhum desvio dominante)'}`);
     lines.push('');
   }
 
@@ -684,45 +795,74 @@ function buildReadingExportText(sim, question, sPast, sPres, sFut, synthDepth) {
       lines.push('');
       continue;
     }
-    if (data.overview) lines.push(data.overview.overview);
-    lines.push(`Polaridade angular média: ${data.polLabel} (${data.avgPol > 0 ? '+' : ''}${data.avgPol})`);
+    if (data.overview) {
+      const tc = data.overview.triaCount;
+      lines.push(data.overview.overview);
+      lines.push(`Tria Prima: Enxofre ${tc.enxofre} · Mercúrio ${tc.mercurio} · Sal ${tc.sal}`);
+    }
+    lines.push(`Polaridade angular média: ${data.polLabel} (${data.avgPol > 0 ? '+' : ''}${data.avgPol} na escala -1.00 a +1.00)`);
     lines.push(`Constelações: ${data.graph.constellations.length} · Elos: ${data.graph.edges.length} · Isoladas: ${data.graph.isolated.length}`);
+
+    const st = analytics?.stageDetails?.[slot];
+    if (st?.criticalNodes?.length > 0) {
+      lines.push(`- **Pontos Críticos (${st.criticalNodes.length}):** ${st.criticalNodes.map(c => `N#${c.nodeNumber} ${c.b5Short} (${c.b1Short}: ${c.reason})`).join('; ')}`);
+    }
+    if (st?.isolatedStars?.length > 0) {
+      lines.push(`- **Estrelas Isoladas (${st.isolatedStars.length}):** ${st.isolatedStars.map(i => `N#${i.nodeNumber} ${i.b5Short} em ${i.b1Short} (${i.b5Category}: ${i.b5Essence})`).join('; ')}`);
+    }
+    if (st?.aspects && st.aspects.total > 0) {
+      const aspParts = Object.entries(st.aspects.counts).map(([k, v]) => `${k}:${v}`).join(' · ');
+      lines.push(`- **Aspectos 3D nas Constelações (${st.aspects.total} elos):** ${aspParts}`);
+    }
+
     for (const c of data.graph.constellations) {
       const members = c.nodes
         .map(idx => {
           const f = data.graph.nodeFields?.[idx];
-          return `N#${idx + 1} (${data.items[idx].resolved.layers[0].cell.shortName} › ${data.items[idx].resolved.layers[4].cell.name}${f ? `, ${f.occupiedCount}/6f` : ''})`;
+          const b5 = data.items[idx].resolved.layers[4].cell;
+          return `N#${idx + 1} (${data.items[idx].resolved.layers[0].cell.shortName} › ${b5.name} [${b5.category}]${f ? `, ${f.occupiedCount}/6f` : ''})`;
         })
         .join(', ');
-      lines.push(`- Constelação #${c.id} [${c.dynamics ? c.dynamics.regimeLabel : c.dominantElement}]: ${members}`);
+      lines.push(`- **Constelação #${c.id}** [${c.dynamics ? c.dynamics.regimeLabel : c.dominantElement}]: ${members}`);
       if (c.dynamics) lines.push(`  - Dinâmica: ${c.dynamics.summary}`);
       for (const e of c.edges) {
+        const aspStr = e.aspect ? `${e.aspect.symbol} ${e.aspect.angle}° ${e.aspect.name}` : '';
         if (e.interaction) {
-          lines.push(`  - Elo N#${e.a + 1} (${e.faceA}) ↔ N#${e.b + 1} (${e.faceB}): ${e.interaction.pairHeadline}`);
+          lines.push(`  - Elo N#${e.a + 1} (${e.faceA}) ↔ N#${e.b + 1} (${e.faceB}) [${aspStr}]: ${e.interaction.pairHeadline} — ${e.interaction.pairSummary}`);
         }
       }
     }
     lines.push('');
   }
 
-  lines.push('## Nodos (Arco Completo & Interações Temporais)');
+  lines.push('## Fichas dos Nodos (Arco Temporal, 5 Camadas B1→B5 & Referências Externas)');
   for (const n of sim.nodes) {
-    const p = n.past ? `${n.past.resolved.layers[0].cell.shortName} › ${n.past.resolved.layers[4].cell.name}` : '—';
-    const pr = n.present ? `${n.present.resolved.layers[0].cell.shortName} › ${n.present.resolved.layers[4].cell.name}` : '—';
-    const f = n.future ? `${n.future.resolved.layers[0].cell.shortName} › ${n.future.resolved.layers[4].cell.name} (${n.future.triggerLabel})` : '—';
+    const fmtStack = (mark) => {
+      if (!mark) return '—';
+      return mark.resolved.layers.map(l => `B${l.level}:${l.cell.shortName}`).join(' › ');
+    };
+    const activeMark = n.future || n.present || n.past;
+    const b5 = activeMark ? activeMark.resolved.layers[4].cell : n.currentResolved.layers[4].cell;
     const arc = evaluateTemporalArc(n);
     const arcTag = [
       arc.pastToPresent ? `Origem ${arc.pastToPresent.verb} Atual` : null,
       arc.presentToFuture ? `Atual ${arc.presentToFuture.verb} Futuro` : null,
     ].filter(Boolean).join(' · ');
-    lines.push(`- N#${n.index + 1} (F₀=${n.initialForce}): Passado [${p}] → Presente [${pr}] → Futuro [${f}]${arcTag ? ` | ${arcTag}` : ''}`);
+    const links = buildExternalReferences(b5, 5).slice(0, 2).map(l => `${l.label}: ${l.url}`).join(' | ');
+    lines.push(`- **N#${n.index + 1}** (F₀=${n.initialForce}, ${activeMark?.dominantFocus?.label || `Núcleo G=${sim.gravity}`}):`);
+    lines.push(`  - Passado: ${fmtStack(n.past)}`);
+    lines.push(`  - Presente: ${fmtStack(n.present)}`);
+    lines.push(`  - Futuro${n.future ? ` [${n.future.triggerLabel}]` : ''}: ${fmtStack(n.future)}`);
+    if (arcTag) lines.push(`  - Arco: ${arcTag}`);
+    lines.push(`  - Entidade ativa (${b5.name} · ${b5.category}): ${b5.description}`);
+    lines.push(`  - Referências abertas: ${links}`);
   }
 
   return lines.join('\n');
 }
 
 export function renderCastSynthesisTab(ctx) {
-  const { state, dom } = ctx;
+  const { state, dom, scene3d, actions } = ctx;
   if (!state.castSim) {
     dom.sheetContent.innerHTML = `<div class="empty-state">Nenhuma tiragem ativa.</div>`;
     return;
@@ -732,9 +872,10 @@ export function renderCastSynthesisTab(ctx) {
   const sPast = summarizeMilestone(sim, 'past');
   const sPres = summarizeMilestone(sim, 'present');
   const sFut = summarizeMilestone(sim, 'future');
-  const synthDepth = buildSynthesisDepthReading(sim, state.castQuestion, sPast, sPres, sFut);
+  const analytics = buildCastAnalytics(sim, sPast, sPres, sFut);
+  const synthDepth = buildSynthesisDepthReading(sim, state.castQuestion, sPast, sPres, sFut, analytics);
 
-  const renderSlotCard = (title, badgeColor, data) => {
+  const renderSlotCard = (title, slotKey, badgeColor, data) => {
     if (data.readyCount === 0) {
       return `<div class="section-card">
         <div class="section-head">
@@ -753,18 +894,102 @@ export function renderCastSynthesisTab(ctx) {
     const maxFaces = data.graph.nodeFields
       ? Math.max(0, ...data.graph.nodeFields.filter(Boolean).map(f => f.occupiedCount))
       : 0;
+    const st = analytics.stageDetails[slotKey];
+    const tc = data.overview ? data.overview.triaCount : { enxofre: 0, mercurio: 0, sal: 0 };
+
+    const critHtml = st.criticalNodes.length > 0
+      ? `<div class="synth-subblock">
+          <div class="synth-subhead">⚠ Pontos Críticos (${st.criticalNodes.length})</div>
+          <div class="member-chips">
+            ${st.criticalNodes.map(c => `<button class="member-chip" data-sjump="${c.nodeNumber - 1}" title="${escapeHtml(c.reason)}">
+              N#${c.nodeNumber} · ${escapeHtml(c.b5Short)} <span style="color:#fca5a5">(${escapeHtml(c.b1Short)})</span>
+            </button>`).join('')}
+          </div>
+        </div>`
+      : '';
+
+    const isoHtml = st.isolatedStars.length > 0
+      ? `<div class="synth-subblock">
+          <div class="synth-subhead">✦ Estrelas Isoladas (${st.isolatedStars.length})</div>
+          <div class="member-chips">
+            ${st.isolatedStars.map(i => `<button class="member-chip" data-sjump="${i.idx}" title="${escapeHtml(i.b5Essence)}">
+              ✦ N#${i.nodeNumber} · ${escapeHtml(i.b5Short)} <span style="color:#94a3b8">(${escapeHtml(i.b1Short)})</span>
+            </button>`).join('')}
+          </div>
+        </div>`
+      : '';
+
+    const aspListHtml = st.aspects.total > 0
+      ? `<div class="synth-subblock">
+          <div class="synth-subhead">△ Aspectos 3D nas Constelações (${st.aspects.total} elos)</div>
+          <div style="font-size:11px;color:#cbd5e1;line-height:1.45">
+            ${[...st.aspects.tensePairs.slice(0, 3), ...st.aspects.harmonicPairs.slice(0, 3)]
+              .map(p => `<span style="color:${p.color};font-weight:700">${p.symbol} ${p.angle}°</span> N#${p.a} ${escapeHtml(p.nameA)} ↔ N#${p.b} ${escapeHtml(p.nameB)}`)
+              .join(' · ')}
+          </div>
+        </div>`
+      : '';
+
     return `<div class="section-card" style="border-left:3px solid ${badgeColor}">
       <div class="section-head">
         <span class="section-title">${title} (${data.readyCount}/${data.total})</span>
-        <span class="chem-badge" style="background:${badgeColor}">${escapeHtml(data.polLabel)}</span>
+        <span class="chem-badge" style="background:${badgeColor}">${escapeHtml(data.polLabel)} (${data.avgPol > 0 ? '+' : ''}${data.avgPol})</span>
       </div>
       <p class="section-body" style="margin-bottom:5px">${escapeHtml(data.overview ? data.overview.overview : '')}</p>
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:3px">
+        Tria Prima: Enxofre ${tc.enxofre} · Mercúrio ${tc.mercurio} · Sal ${tc.sal} · Escala polaridade: -1.0 a +1.0
+      </div>
       <div style="font-size:11px;color:#94a3b8;margin-bottom:3px">
         ${data.graph.constellations.length} constelação(ões) · ${data.graph.edges.length} elo(s) · ${data.graph.isolated.length} isolada(s) · pico ${maxFaces}/6 faces
       </div>
       ${data.graph.edges.length > 0 ? `<div style="font-size:11px;color:#cbd5e1">Interações em rede: ${opSummary.potencializa}▲ Potencializa · ${opSummary.restringe}■ Restringe · ${opSummary.equilibra}⚖ Equilibra · ${opSummary.modifica}◈ Modifica</div>` : ''}
+      ${critHtml}
+      ${isoHtml}
+      ${aspListHtml}
     </div>`;
   };
+
+  // Card de Física Interpretada (F₀, Núcleo G, 26 Focos B1, 3 Focos Errantes)
+  const pr = analytics.physicsReport;
+  const physicsCardHtml = `
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">Física Interpretada (${escapeHtml(analytics.activeSlotLabel)})</span>
+        <span class="tag" style="padding:2px 7px;font-size:10px">Núcleo G=${pr.coreGravity}</span>
+      </div>
+      <div class="legend-body" style="padding:0">
+        <div class="legend-row"><strong>🚀 Maior Impulso (F₀=${pr.f0Max.f0}):</strong> N#${pr.f0Max.nodeNumber} ${escapeHtml(pr.f0Max.b5Short)} (${escapeHtml(pr.f0Max.b1Short)}, r=${pr.f0Max.radius}) — ${escapeHtml(pr.f0Max.interpretation.summary)}</div>
+        <div class="legend-row"><strong>⚓ Menor Impulso (F₀=${pr.f0Min.f0}):</strong> N#${pr.f0Min.nodeNumber} ${escapeHtml(pr.f0Min.b5Short)} (${escapeHtml(pr.f0Min.b1Short)}, r=${pr.f0Min.radius}) — ${escapeHtml(pr.f0Min.interpretation.summary)}</div>
+        <div class="legend-row"><strong>◎ Núcleo Central (G=${pr.coreGravity}):</strong> ${pr.focusGroups.core.length} nodo(s)${pr.focusGroups.core.length ? ` — ${pr.focusGroups.core.map(x => `N#${x.nodeNumber} ${escapeHtml(x.b5Short)}`).join(', ')}` : ''}</div>
+        <div class="legend-row"><strong>◈ 26 Focos B1 (G=35):</strong> ${pr.focusGroups.b1.length} nodo(s)${pr.focusGroups.b1.length ? ` — ${pr.focusGroups.b1.map(x => `N#${x.nodeNumber} ${escapeHtml(x.b5Short)} [${escapeHtml(x.sectorName || x.b1Short)}]`).join(', ')}` : ''}</div>
+        <div class="legend-row"><strong>☄ 3 Focos Errantes (G=10):</strong> ${pr.wandererPerturbed.length > 0 ? pr.wandererPerturbed.map(w => `N#${w.nodeNumber} ${escapeHtml(w.b5Short)} via Errante #${w.wandererId} (${escapeHtml(w.pattern)}, ${w.maxSharePct}%)`).join('; ') : 'nenhum desvio dominante (>12%) registrado'}</div>
+      </div>
+    </div>
+  `;
+
+  // Fichas completas dos Nodos (5 camadas B1→B5 + links externos) dentro da Síntese
+  const nodeDossiersHtml = sim.nodes
+    .map((n) => {
+      const mark = n.future || n.present || n.past;
+      const res = mark ? mark.resolved : n.currentResolved;
+      const b5 = res.layers[4].cell;
+      const b1 = res.layers[0].cell;
+      const links = buildExternalReferences(b5, 5);
+      const stackRows = res.layers
+        .map(l => `<div style="font-size:11px;color:#cbd5e1;margin-bottom:3px"><strong>B${l.level} (${escapeHtml(l.cell.category)}):</strong> ${escapeHtml(l.cell.name)} (${l.intensity}%) — ${escapeHtml(l.cell.description)}</div>`)
+        .join('');
+      return `<details class="layer-deep-details">
+        <summary class="layer-deep-summary">
+          <span><strong>N#${n.index + 1} · ${escapeHtml(b5.shortName)}</strong> <span style="color:#94a3b8;font-weight:400">(${escapeHtml(b1.shortName)} · ${escapeHtml(b5.category)} · F₀=${n.initialForce})</span></span>
+          <span class="depth-chevron">▾</span>
+        </summary>
+        <div class="layer-deep-body">
+          ${stackRows}
+          ${renderExternalRefsHtml(links, b5.name)}
+        </div>
+      </details>`;
+    })
+    .join('');
 
   dom.sheetContent.innerHTML = `
     <div class="section-card">
@@ -774,16 +999,33 @@ export function renderCastSynthesisTab(ctx) {
       <input type="text" class="search-input" id="cast-question-input" style="margin-bottom:8px"
         placeholder="Ex.: Qual o caminho para destravar este projeto?"
         value="${escapeHtml(state.castQuestion || '')}" />
-      <button class="cast-pill primary" id="copy-reading-btn" style="width:100%;padding:9px 12px;border-radius:10px">
-        📋 Copiar Leitura Completa (Passado → Presente → Futuro)
-      </button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="cast-pill primary" id="copy-reading-btn" style="flex:1;min-width:170px;padding:9px 12px;border-radius:10px">
+          📋 Copiar Leitura Completa
+        </button>
+        <button class="cast-pill" id="open-methods-btn" style="padding:9px 12px;border-radius:10px">
+          📖 Como Ler (Métodos)
+        </button>
+      </div>
     </div>
 
-    ${renderFourDimensionsHtml(synthDepth, 'Síntese Oracular Expandida (Passado → Presente → Futuro)', true)}
+    ${renderSymbolLegendHtml()}
 
-    ${renderSlotCard('⏮ Passado (+50% F₀)', '#f59e0b', sPast)}
-    ${renderSlotCard('⏺ Presente (0% F₀)', '#38bdf8', sPres)}
-    ${renderSlotCard('⏭ Futuro (-50% / Órbita)', '#c084fc', sFut)}
+    ${renderFourDimensionsHtml(synthDepth, 'Síntese Oracular Expandida (100% Específica desta Tiragem)', true)}
+
+    ${physicsCardHtml}
+
+    ${renderSlotCard('⏮ Passado (+50% F₀)', 'past', '#f59e0b', sPast)}
+    ${renderSlotCard('⏺ Presente (0% F₀)', 'present', '#38bdf8', sPres)}
+    ${renderSlotCard('⏭ Futuro (-50% / Órbita)', 'future', '#c084fc', sFut)}
+
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">Fichas dos ${sim.nodes.length} Nodos (5 Camadas B1→B5 + Referências)</span>
+        <span class="tag" style="padding:2px 7px;font-size:10px">Expandir</span>
+      </div>
+      <div class="layer-deep-list">${nodeDossiersHtml}</div>
+    </div>
   `;
 
   const qInput = document.getElementById('cast-question-input');
@@ -793,16 +1035,34 @@ export function renderCastSynthesisTab(ctx) {
     });
   }
 
+  const methodsBtn = document.getElementById('open-methods-btn');
+  if (methodsBtn) {
+    methodsBtn.addEventListener('click', () => {
+      if (actions.openGuide) actions.openGuide('leitura');
+    });
+  }
+
+  dom.sheetContent.querySelectorAll('[data-sjump]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.sjump);
+      state.selectedCastNodeIdx = idx;
+      state.castTab = 'nodo';
+      scene3d.highlightCastNode(idx);
+      actions.renderTabs();
+      actions.renderSheetContent();
+    });
+  });
+
   const copyBtn = document.getElementById('copy-reading-btn');
   if (copyBtn) {
     copyBtn.addEventListener('click', async () => {
-      const liveDepth = buildSynthesisDepthReading(sim, state.castQuestion, sPast, sPres, sFut);
-      const text = buildReadingExportText(sim, state.castQuestion, sPast, sPres, sFut, liveDepth);
+      const liveDepth = buildSynthesisDepthReading(sim, state.castQuestion, sPast, sPres, sFut, analytics);
+      const text = buildReadingExportText(sim, state.castQuestion, sPast, sPres, sFut, liveDepth, analytics);
       try {
         await navigator.clipboard.writeText(text);
-        copyBtn.textContent = '✓ Leitura copiada para a área de transferência!';
+        copyBtn.textContent = '✓ Leitura completa copiada!';
         setTimeout(() => {
-          copyBtn.textContent = '📋 Copiar Leitura Completa (Passado → Presente → Futuro)';
+          copyBtn.textContent = '📋 Copiar Leitura Completa';
         }, 2200);
       } catch {
         copyBtn.textContent = 'Não foi possível copiar automaticamente';

@@ -40,6 +40,8 @@ import {
   evaluateTemporalArc,
 } from '../src/engine/interactions.js';
 import {
+  SYMBOL_LEGEND,
+  buildCastAnalytics,
   buildCellDepthReading,
   buildConstellationDepthReading,
   buildExternalReferences,
@@ -404,9 +406,73 @@ test('Leitura Profunda (4 Dimensões) e Referências Abertas Externas para todas
     const cDepth = buildConstellationDepthReading(graph.constellations[0], pastItems, graph);
     assert.ok(cDepth.pratica.length > 60 && cDepth.esoterica.length > 60 && cDepth.psicologica.length > 60 && cDepth.filosofica.length > 60);
   }
-  const sPast = { readyCount: 18, total: 18, graph, overview: interpretConstellation(pastItems.map(x => x.resolved)), polLabel: 'Abertura / Mediação' };
-  const empty = { readyCount: 0, total: 18, graph: { constellations: [], edges: [], isolated: [] }, overview: null, polLabel: '—' };
+  const sPast = {
+    readyCount: 18,
+    total: 18,
+    graph,
+    overview: interpretConstellation(pastItems.map(x => x.resolved), pastItems.map(x => x.index + 1)),
+    polLabel: 'Abertura / Mediação',
+    avgPol: 0.18,
+    items: pastItems,
+  };
+  const empty = { readyCount: 0, total: 18, graph: { constellations: [], edges: [], isolated: [] }, overview: null, polLabel: '—', avgPol: 0, items: [] };
   const sDepth = buildSynthesisDepthReading(sim, 'Qual o foco deste mês?', sPast, empty, empty);
   assert.ok(sDepth.pratica.includes('Qual o foco deste mês?'));
   assert.ok(sDepth.esoterica.length > 60 && sDepth.psicologica.length > 60 && sDepth.filosofica.length > 60);
+});
+
+test('Síntese 100% ancorada em dados reais: focos gravitacionais, críticos, isoladas, aspectos e legenda', () => {
+  const sim = createCastSimulation(18);
+  const advanceAll = (max = 1200) => {
+    for (let i = 0; i < max && !sim.stagePaused; i++) stepCastSimulation(sim, 1 / 30);
+  };
+  advanceAll(); // Passado
+  advanceCastStage(sim);
+  advanceAll(); // Presente
+  advanceCastStage(sim);
+  advanceAll(1600); // Futuro
+  assert.equal(sim.stage, 'at_future');
+
+  // Cada marco deve registrar o foco gravitacional dominante (Núcleo, B1 ou Errante)
+  for (const n of sim.nodes) {
+    assert.ok(n.past.dominantFocus && ['core', 'b1', 'wanderer'].includes(n.past.dominantFocus.kind));
+    assert.ok(n.present.dominantFocus && ['core', 'b1', 'wanderer'].includes(n.present.dominantFocus.kind));
+    assert.ok(n.future.dominantFocus && ['core', 'b1', 'wanderer'].includes(n.future.dominantFocus.kind));
+  }
+
+  const mkSlot = (slot) => {
+    const items = sim.nodes.map(n => ({ index: n.index, pos: n[slot].pos, resolved: n[slot].resolved }));
+    const graph = buildEmergingConstellations(items);
+    const overview = interpretConstellation(items.map(x => x.resolved), items.map(x => x.index + 1));
+    return { readyCount: 18, total: 18, graph, overview, polLabel: 'Abertura / Mediação', avgPol: 0.12, items };
+  };
+
+  const sPast = mkSlot('past');
+  const sPres = mkSlot('present');
+  const sFut = mkSlot('future');
+  const analytics = buildCastAnalytics(sim, sPast, sPres, sFut);
+  const depth = buildSynthesisDepthReading(sim, 'Teste beta', sPast, sPres, sFut, analytics);
+
+  // Todas as 4 dimensões devem citar dados concretos desta tiragem (nodos N#, F₀, G, etc.)
+  assert.ok(depth.pratica.includes('N#'), 'Prática deve citar nodos concretos (N#)');
+  assert.ok(depth.esoterica.includes('Migração real da Tria Prima'), 'Esotérica deve analisar a migração real da Tria Prima');
+  assert.ok(depth.psicologica.includes('escala -1 a +1'), 'Psicológica deve citar polaridade com escala');
+  assert.ok(depth.filosofica.includes(`G=${sim.gravity}`), 'Filosófica deve citar gravidade real da tiragem');
+
+  // Se houver estrelas isoladas no Futuro, todas devem aparecer nomeadas na Prática
+  for (const iso of analytics.stageDetails.future.isolatedStars) {
+    assert.ok(depth.pratica.includes(`N#${iso.nodeNumber}`), `Estrela isolada N#${iso.nodeNumber} deve ser listada na Prática`);
+  }
+
+  // Se houver pontos críticos, devem estar nomeados no overview (não apenas contagem genérica)
+  if (sFut.overview.criticalNodes.length > 0) {
+    const firstCrit = sFut.overview.criticalNodes[0];
+    assert.ok(sFut.overview.overview.includes(`N#${firstCrit.nodeNumber}`), 'Overview deve nomear o ponto crítico');
+  }
+
+  // Legenda completa
+  assert.equal(SYMBOL_LEGEND.operators.length, 5);
+  assert.equal(SYMBOL_LEGEND.aspects.length, 6);
+  assert.equal(SYMBOL_LEGEND.polarityScale.bands.length, 4);
+  assert.ok(SYMBOL_LEGEND.physics.length >= 5);
 });

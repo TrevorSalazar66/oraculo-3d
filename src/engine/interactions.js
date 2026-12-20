@@ -249,6 +249,13 @@ function isFeedingElement(actorEl, targetEl) {
   return null;
 }
 
+function shortEssence(desc = '', maxLen = 78) {
+  if (!desc) return '';
+  const clean = desc.replace(/\s+/g, ' ').trim();
+  const clause = clean.split(/[.;]/)[0].trim();
+  return clause.length <= maxLen ? clause : `${clause.slice(0, maxLen - 1).trim()}…`;
+}
+
 function normalizeSignInput(input) {
   if (!input) return null;
   if (input.profile && input.name) return input;
@@ -257,6 +264,8 @@ function normalizeSignInput(input) {
       name: input.cell.name,
       shortName: input.cell.shortName || input.cell.name,
       category: input.cell.category,
+      description: input.cell.description || '',
+      essence: shortEssence(input.cell.description || ''),
       level: input.level,
       profile: getSemanticProfile(input.cell, input.level),
       intensity: input.intensity ?? null,
@@ -273,6 +282,8 @@ function normalizeSignInput(input) {
       shortName: b5.cell.shortName || b5.cell.name,
       rootName: b1.cell.shortName || b1.cell.name,
       category: b5.cell.category,
+      description: b5.cell.description || '',
+      essence: shortEssence(b5.cell.description || ''),
       level: b5.level,
       profile: p5,
       rootProfile: p1,
@@ -492,9 +503,14 @@ export function evaluatePairInteraction(rawA, rawB, context = {}) {
     pairHeadline = `Assimétrico: ${signA.shortName} ${aToB.verb} ↔ ${signB.shortName} ${bToA.verb}`;
   }
 
+  const essenceClause =
+    signA.essence && signB.essence
+      ? ` Em termos simbólicos concretos: ${signA.shortName} (${signA.category}: ${signA.essence}) encontra ${signB.shortName} (${signB.category}: ${signB.essence}).`
+      : '';
+
   const pairSummary = symmetric
-    ? `${signA.shortName} e ${signB.shortName} se ${aToB.op === 'potencializa' ? 'potencializam' : aToB.op === 'restringe' ? 'restringem' : aToB.op === 'equilibra' ? 'equilibram' : 'modificam'} mutuamente. ${aToB.summary}`
-    : `${aToB.summary} Em retorno, ${bToA.summary}`;
+    ? `${signA.shortName} e ${signB.shortName} se ${aToB.op === 'potencializa' ? 'potencializam' : aToB.op === 'restringe' ? 'restringem' : aToB.op === 'equilibra' ? 'equilibram' : 'modificam'} mutuamente. ${aToB.summary}${essenceClause}`
+    : `${aToB.summary} Em retorno, ${bToA.summary}${essenceClause}`;
 
   return {
     signA,

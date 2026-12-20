@@ -54,7 +54,7 @@ export const DODECAHEDRON_VECTORS = RAW_DODECAHEDRON.map(([x, y, z], idx) => {
 });
 
 // 26 Focos Gravitacionais Estáticos no centro exato de cada macro-bloco externo de B1
-// (coordenadas {-600, 0, +600}³ exceto (0,0,0), que já é o Núcleo G = 100)
+// (coordenadas {-600, 0, +600}³ exceto (0,0,0), que já é o Núcleo Central)
 export const B1_STATIC_FOCI = (() => {
   const coords = [-600, 0, 600];
   const foci = [];
@@ -63,7 +63,20 @@ export const B1_STATIC_FOCI = (() => {
     for (const y of coords) {
       for (const z of coords) {
         if (x === 0 && y === 0 && z === 0) continue;
-        foci.push({ id: id++, x, y, z, gravity: B1_FOCUS_GRAVITY });
+        const u = (x + HALF_SPAN) / (HALF_SPAN * 2);
+        const v = (y + HALF_SPAN) / (HALF_SPAN * 2);
+        const w = (z + HALF_SPAN) / (HALF_SPAN * 2);
+        const b1Cell = resolveNormalizedPoint(u, v, w).layers[0].cell;
+        foci.push({
+          id: id++,
+          x,
+          y,
+          z,
+          gravity: B1_FOCUS_GRAVITY,
+          sectorName: b1Cell.shortName || b1Cell.name,
+          sectorFullName: b1Cell.name,
+          label: `Foco B1 · ${b1Cell.shortName || b1Cell.name} (G=${B1_FOCUS_GRAVITY})`,
+        });
       }
     }
   }
@@ -370,6 +383,15 @@ export function createCastSimulation(count = 6) {
       currentFace: sample.face,
       currentNudge: sample.nudgeForce,
       currentResolved: sample.resolved,
+      currentFocus: {
+        kind: 'core',
+        id: 0,
+        label: `Núcleo Central (G=${coreGravity})`,
+        gravity: coreGravity,
+        distance: Math.round(startR),
+        pullShare: 1,
+      },
+      wandererPeak: null,
 
       past: null,
       present: null,
@@ -492,11 +514,21 @@ export function stepCastSimulation(sim, rawDt) {
       node.currentNudge = cellPhys.nudgeForce;
       node.currentResolved = cellPhys.resolved;
 
-      // 2A) Atração gravitacional do Núcleo Central (0,0,0 · G = 100)
+      // 2A) Atração gravitacional do Núcleo Central (0,0,0 · G ∈ [50, 75])
       const coreMag = (sim.gravity * CORE_COUPLING) / Math.pow(rSq + CORE_SOFT_SQ, 1.5);
       let ax = -x * coreMag;
       let ay = -y * coreMag;
       let az = -z * coreMag;
+      const coreAccel = r * coreMag;
+      let totalGravAccel = coreAccel;
+      let bestFocus = {
+        kind: 'core',
+        id: 0,
+        label: `Núcleo Central (G=${sim.gravity})`,
+        gravity: sim.gravity,
+        distance: Math.round(r),
+        accel: coreAccel,
+      };
 
       // 2B) Atração dos 26 Focos Gravitacionais Estáticos nos centros de B1 (G = 35, sem ocupar célula)
       for (let i = 0; i < B1_STATIC_FOCI.length; i++) {
@@ -509,9 +541,24 @@ export function stepCastSimulation(sim, rawDt) {
         ax += dx * mag;
         ay += dy * mag;
         az += dz * mag;
+        const d = Math.sqrt(dSq);
+        const fAccel = d * mag;
+        totalGravAccel += fAccel;
+        if (fAccel > bestFocus.accel) {
+          bestFocus = {
+            kind: 'b1',
+            id: f.id,
+            sectorName: f.sectorName,
+            label: f.label,
+            gravity: f.gravity,
+            distance: Math.round(d),
+            accel: fAccel,
+          };
+        }
       }
 
       // 2C) Atração dos 3 Focos Gravitacionais Errantes (G = 10, sem ocupar célula)
+      let bestWanderThisStep = null;
       for (let i = 0; i < sim.wanderingFoci.length; i++) {
         const w = sim.wanderingFoci[i];
         const dx = w.pos.x - x;
@@ -522,6 +569,59 @@ export function stepCastSimulation(sim, rawDt) {
         ax += dx * mag;
         ay += dy * mag;
         az += dz * mag;
+        const d = Math.sqrt(dSq);
+        const wAccel = d * mag;
+        totalGravAccel += wAccel;
+        if (!bestWanderThisStep || wAccel > bestWanderThisStep.accel) {
+          bestWanderThisStep = {
+            id: w.id,
+            pattern: w.pattern,
+            label: `Errante #${w.id} (${w.pattern}, G=${w.gravity})`,
+            gravity: w.gravity,
+            distance: Math.round(d),
+            accel: wAccel,
+          };
+        }
+        if (wAccel > bestFocus.accel) {
+          bestFocus = {
+            kind: 'wanderer',
+            id: w.id,
+            pattern: w.pattern,
+            label: `Errante #${w.id} (${w.pattern}, G=${w.gravity})`,
+            gravity: w.gravity,
+            distance: Math.round(d),
+            accel: wAccel,
+          };
+        }
+      }
+
+      const denomGrav = totalGravAccel || 1;
+      node.currentFocus = {
+        kind: bestFocus.kind,
+        id: bestFocus.id,
+        sectorName: bestFocus.sectorName || null,
+        pattern: bestFocus.pattern || null,
+        label: bestFocus.label,
+        gravity: bestFocus.gravity,
+        distance: bestFocus.distance,
+        pullShare: Number((bestFocus.accel / denomGrav).toFixed(2)),
+      };
+      if (bestWanderThisStep) {
+        const wShare = Number((bestWanderThisStep.accel / denomGrav).toFixed(2));
+        if (
+          !node.wandererPeak ||
+          wShare > node.wandererPeak.maxShare ||
+          (wShare === node.wandererPeak.maxShare && bestWanderThisStep.distance < node.wandererPeak.minDist)
+        ) {
+          node.wandererPeak = {
+            id: bestWanderThisStep.id,
+            pattern: bestWanderThisStep.pattern,
+            label: bestWanderThisStep.label,
+            maxShare: wShare,
+            minDist: bestWanderThisStep.distance,
+            time: Number(node.age.toFixed(2)),
+          };
+        }
       }
 
       // 3) Vetor de empurrão mínimo para uma das 6 faces baseado no significado celular
@@ -611,6 +711,7 @@ export function stepCastSimulation(sim, rawDt) {
           radius: newR,
           density: node.currentDensity,
           forceRatio: ratio,
+          dominantFocus: { ...node.currentFocus },
         };
       }
 
@@ -624,6 +725,7 @@ export function stepCastSimulation(sim, rawDt) {
           radius: newR,
           density: node.currentDensity,
           forceRatio: ratio,
+          dominantFocus: { ...node.currentFocus },
         };
       }
 
@@ -640,6 +742,7 @@ export function stepCastSimulation(sim, rawDt) {
             radius: newR,
             density: node.currentDensity,
             forceRatio: ratio,
+            dominantFocus: { ...node.currentFocus },
             trigger: 'neg50',
             triggerLabel: 'Retorno -50% F₀',
           };
@@ -679,6 +782,12 @@ export function stepCastSimulation(sim, rawDt) {
           }
 
           if (node.orbitLocked && node.orbitStableSeconds >= 0.42) {
+            const focusShort =
+              node.currentFocus.kind === 'b1'
+                ? `B1 ${node.currentFocus.sectorName}`
+                : node.currentFocus.kind === 'wanderer'
+                  ? `Errante #${node.currentFocus.id}`
+                  : 'Núcleo';
             node.future = {
               pos: { ...node.pos },
               resolved: node.currentResolved,
@@ -687,8 +796,9 @@ export function stepCastSimulation(sim, rawDt) {
               radius: newR,
               density: node.currentDensity,
               forceRatio: ratio,
+              dominantFocus: { ...node.currentFocus },
               trigger: 'stable_orbit',
-              triggerLabel: 'Órbita Estável (Foco)',
+              triggerLabel: `Órbita Estável (${focusShort})`,
             };
           }
         }

@@ -156,6 +156,7 @@ const actions = {
   jumpToLevel,
   launchNewCast,
   loadCurrentLevel,
+  openGuide,
   renderSheetContent,
   renderTabs,
   setSheetExpanded,

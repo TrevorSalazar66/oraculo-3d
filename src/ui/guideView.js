@@ -1,13 +1,14 @@
 // Tela cheia de Tutorial / Guia Completo de Uso e Leitura do Oráculo Procedural 3D
 
 import { ASPECT_DEFS } from '../engine/aspects.js';
+import { SYMBOL_LEGEND } from '../engine/depth.js';
 import { escapeHtml } from './utils.js';
 
 const GUIDE_TABS = [
   { id: 'matriz', label: 'Matriz 1.800³' },
   { id: 'tiragem', label: 'Tiragem (3 Marcos)' },
   { id: 'aspectos', label: 'Aspectos & Constelações' },
-  { id: 'leitura', label: 'Como Ler' },
+  { id: 'leitura', label: 'Como Ler (Métodos)' },
 ];
 
 function renderMatrizSection() {
@@ -95,7 +96,54 @@ function renderAspectosSection() {
 }
 
 function renderLeituraSection() {
+  const opRows = SYMBOL_LEGEND.operators
+    .map(o => `<li><strong>${escapeHtml(o.symbol)} ${escapeHtml(o.name)}:</strong> ${escapeHtml(o.meaning)}</li>`)
+    .join('');
+  const polRows = SYMBOL_LEGEND.polarityScale.bands
+    .map(b => `<li><strong>${escapeHtml(b.range)} · ${escapeHtml(b.label)}:</strong> ${escapeHtml(b.desc)}</li>`)
+    .join('');
+  const physRows = SYMBOL_LEGEND.physics
+    .map(p => `<li><strong>${escapeHtml(p.sym)}:</strong> ${escapeHtml(p.meaning)}</li>`)
+    .join('');
+
   return `
+    <div class="guide-card">
+      <h3>5 Métodos Práticos para Ler o Resultado de uma Tiragem</h3>
+      <p>O Oráculo entrega múltiplas camadas simultâneas. Você não precisa ler tudo de uma vez — escolha o método adequado à profundidade da sua pergunta ou combine os 5 em sequência:</p>
+      <div class="guide-steps">
+        <div class="guide-step">
+          <span class="guide-badge" style="background:#f59e0b">Método 1</span>
+          <div><strong>Arco dos 3 Atos (Tempo & Causa):</strong> compare o mesmo nodo em <em>Passado (+50% F₀)</em> → <em>Presente (0% F₀)</em> → <em>Futuro (-50% / Órbita)</em>. Veja também a <strong>migração da Tria Prima</strong> entre os atos: se Mercúrio domina os três (ex.: 11→9→12), o tema é adaptação contínua; se migra de Enxofre para Sal, ideias viram forma concreta; de Sal para Enxofre, estruturas antigas se rompem.</div>
+        </div>
+        <div class="guide-step">
+          <span class="guide-badge" style="background:#38bdf8">Método 2</span>
+          <div><strong>Constelações, Pivôs & Estrelas Isoladas:</strong> comece pelas constelações com <strong>Pivô (★)</strong> de 3 a 6 faces conectadas — mexer no pivô reorganiza toda a rede. Depois, leia as <strong>Estrelas Isoladas (0/6f)</strong>: elas são variáveis autônomas (pessoas, eventos ou fatores ocultos) que operam fora do complexo principal.</div>
+        </div>
+        <div class="guide-step">
+          <span class="guide-badge" style="background:#a855f7">Método 3</span>
+          <div><strong>Faces Herdadas (Pilha B1 → B5):</strong> nunca leia a entidade de B5 isolada. Leia de cima para baixo como uma frase: <em>“No clima de [B1], movido pelo motor [B2], sob o arquétipo [B3] e o sinal [B4], manifesta-se [B5]”</em>. A mesma entidade em <em>Fogo·Enxofre</em> e em <em>Terra·Sal</em> tem sentidos radicalmente distintos.</div>
+        </div>
+        <div class="guide-step">
+          <span class="guide-badge" style="background:#22c55e">Método 4</span>
+          <div><strong>Aspectos 3D & Operadores Relacionais:</strong> procure primeiro os <strong>Pontos Críticos</strong> e os elos em <em>Quadratura (□ 90°)</em>, <em>Oposição (☍ 180°)</em>, <em>Restrição (■)</em> ou <em>Saturação (▲!)</em> — ali está o nó real da questão. Depois use os elos em <em>Trígono (△ 120°)</em>, <em>Sextil (⚹ 60°)</em> e <em>Equilíbrio (⚖)</em> como alavancas de solução.</div>
+        </div>
+        <div class="guide-step">
+          <span class="guide-badge" style="background:#ec4899">Método 5</span>
+          <div><strong>Física Gravitacional (F₀, Núcleo, B1 & Errantes):</strong> olhe o nodo de <strong>maior F₀</strong> (frente de maior projeção/alcance) e o de <strong>menor F₀</strong> (tema mais imediato/íntimo). Verifique quem ficou preso ao <strong>Núcleo Central</strong> (eixo central da pergunta), quem foi capturado pelos <strong>26 Focos B1</strong> (temas periféricos estabilizados) e quem foi desviado pelos <strong>3 Errantes</strong> (imprevistos e sincronicidades externas).</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="guide-card">
+      <h3>Legenda Oficial de Símbolos & Escalas</h3>
+      <p><strong>Operadores de Interação (A → B):</strong></p>
+      <ul class="guide-list">${opRows}</ul>
+      <p style="margin-top:8px"><strong>Escala de Polaridade Angular (${escapeHtml(SYMBOL_LEGEND.polarityScale.range)}):</strong></p>
+      <ul class="guide-list">${polRows}</ul>
+      <p style="margin-top:8px"><strong>Parâmetros Físicos & Faces:</strong></p>
+      <ul class="guide-list">${physRows}</ul>
+    </div>
+
     <div class="guide-card">
       <h3>Tria Prima — Leitura Sem Moralismo</h3>
       <p>Não existe “Bem vs. Mal” gravado na matriz. O eixo vertical usa os 3 princípios alquímicos como <strong>modos de movimento</strong>:</p>
@@ -107,13 +155,12 @@ function renderLeituraSection() {
     </div>
 
     <div class="guide-card">
-      <h3>Roteiro Rápido para Ler uma Tiragem</h3>
+      <h3>Roteiro Rápido de Consulta (Checklist)</h3>
       <ol class="guide-ol">
-        <li><strong>Defina sua intenção:</strong> opcionalmente escreva a pergunta na aba <em>Síntese</em> e escolha quantos nodos deseja lançar.</li>
-        <li><strong>Leia o Passado (+50%):</strong> quando travar, olhe a aba <em>Constelações</em> para ver quais forças se agruparam na origem e quais ficaram isoladas.</li>
-        <li><strong>Avance para o Presente (0%):</strong> clique em <strong>▶ Prosseguir</strong>. Observe o que mudou de constelação e quais nodos entraram em <em>Quadratura (□)</em> ou <em>Oposição (☍)</em>.</li>
-        <li><strong>Avance para o Futuro (-50% / Órbita):</strong> clique em <strong>▶ Prosseguir</strong>. Nodos em <em>Retorno -50%</em> indicam colheita/reversão rápida; nodos em <em>Órbita Estável</em> indicam ciclos duradouros.</li>
-        <li><strong>Exporte na aba Síntese:</strong> use o botão <strong>📋 Copiar Leitura</strong> para guardar seu registro ou aprofundar a interpretação.</li>
+        <li><strong>Defina sua intenção:</strong> escreva a pergunta na aba <em>Síntese</em> e escolha quantos nodos lançar (6–12 para foco direto; 15–30 para panorama amplo).</li>
+        <li><strong>Leia cada ato quando travar:</strong> Passado (+50%) → clique <strong>▶ Prosseguir</strong> → Presente (0%) → <strong>▶ Prosseguir</strong> → Futuro (-50% / Órbita).</li>
+        <li><strong>Cruze a Síntese com os Nodos:</strong> na aba <em>Síntese</em>, toque nos chips de <strong>Pontos Críticos</strong> e <strong>Estrelas Isoladas</strong> para abrir direto a ficha de 5 camadas (B1→B5) e links externos de estudo.</li>
+        <li><strong>Exporte o Registro:</strong> use <strong>📋 Copiar Leitura Completa</strong> para salvar o relatório em Markdown com legenda, física interpretada, constelações, aspectos 3D e links de referência.</li>
       </ol>
     </div>
   `;
