@@ -131,6 +131,7 @@ export function renderBlocoTab(ctx) {
   const gCoord = computePartialGlobalCoord(chain);
   const pure = interp.pureSign;
   const chem = interp.chemistry;
+  const ang = interp.angularPolarity;
 
   const provHtml = block.provisional
     ? `<div class="provisional-note"><strong>Camada em validação funcional:</strong> Bloco 4 (5³ = 125) combina Enoquiano (55) + Runas/Yggdrasil (34) + Baralho Cigano (36).</div>`
@@ -139,10 +140,13 @@ export function renderBlocoTab(ctx) {
   const stackHtml = interp.stack
     .map((item, idx) => {
       const isCur = idx === interp.stack.length - 1;
+      const aspBadge = item.aspect
+        ? ` · <span style="color:${item.aspect.color};font-weight:700">${item.aspect.symbol} ${item.aspect.angle}° ${escapeHtml(item.aspect.name)}</span>`
+        : '';
       return `<div class="stack-row ${isCur ? 'current' : ''}">
         <div class="stack-top">
           <span>B${item.level} · ${escapeHtml(item.cell.name)}</span>
-          <span style="color:#94a3b8;font-size:10px">${escapeHtml(item.profile.elementLabel)} · ${escapeHtml(item.profile.triaShort)}</span>
+          <span style="color:#94a3b8;font-size:10px">${escapeHtml(item.profile.elementLabel)} · ${escapeHtml(item.profile.triaShort)}${aspBadge}</span>
         </div>
         <div class="stack-effect">${escapeHtml(item.role)} — ${escapeHtml(item.effect)}</div>
       </div>`;
@@ -198,11 +202,12 @@ export function renderBlocoTab(ctx) {
 
     <div class="section-card">
       <div class="section-head">
-        <span class="section-title">${state.levelIndex === 0 ? 'Campo Gerado por Este Clima-Raiz' : 'Camadas Sobrepostas pelo Caminho'}</span>
-        <span class="chem-badge" style="background:${chem.badgeColor}">${escapeHtml(chem.badge)}</span>
+        <span class="section-title">${state.levelIndex === 0 ? 'Campo Gerado por Este Clima-Raiz' : 'Camadas Sobrepostas & Aspectos 3D'}</span>
+        <span class="chem-badge" style="background:${state.levelIndex === 0 ? chem.badgeColor : ang.polarityColor}">${escapeHtml(state.levelIndex === 0 ? chem.badge : ang.polarityLabel)}</span>
       </div>
       <p class="section-body" style="margin-bottom:6px">${escapeHtml(interp.layeredNarrative)}</p>
-      <p class="section-body" style="color:#cbd5e1;font-size:12px">${escapeHtml(chem.summary)}</p>
+      ${state.levelIndex > 0 ? `<p class="section-body" style="color:#cbd5e1;font-size:12px;margin-bottom:5px">${escapeHtml(ang.summary)}</p>` : ''}
+      <p class="section-body" style="color:#94a3b8;font-size:11.5px">${escapeHtml(chem.summary)}</p>
       ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
     </div>
 

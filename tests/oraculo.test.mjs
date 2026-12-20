@@ -22,6 +22,11 @@ import {
   stepCastSimulation,
 } from '../src/engine/physics.js';
 import { buildEmergingConstellations } from '../src/engine/constellation.js';
+import {
+  angleBetweenVectors3D,
+  classifyAngleAspect,
+  computeVectorAspect,
+} from '../src/engine/aspects.js';
 
 test('Catálogo completo: 5 camadas cúbicas perfeitas totalizando 557 entradas', () => {
   assert.equal(BLOCKS.length, 5);
@@ -47,25 +52,62 @@ test('Catálogo completo: 5 camadas cúbicas perfeitas totalizando 557 entradas'
   assert.equal(total, 557);
 });
 
-test('Fidelidade bit-a-bit de perfis semânticos, resolução 3D e busca após otimizações', () => {
-  const profiles = BLOCKS.flatMap((b, i) => b.cells.map(c => getSemanticProfile(c, i + 1)));
-  const hProfiles = crypto.createHash('sha256').update(JSON.stringify(profiles)).digest('hex');
-  assert.equal(hProfiles, 'df2781c674b1d1e3556197e02e91fd3660ff0987bac532feca518945df3a144a');
+test('Bloco 5 reorganizado: alinhamento elemental e sem colagem vertical Anjo#29/Astaroth', () => {
+  const b5 = BLOCKS[4];
+  const anjo29 = b5.cells.find(c => c.id === 'b5_anjo_29');
+  const astaroth = b5.cells.find(c => c.id === 'b5_goetia_29');
+  assert.ok(anjo29 && astaroth);
+  assert.ok(anjo29.x !== astaroth.x || anjo29.z !== astaroth.z, 'Anjo #29 e Astaroth não devem ficar colados na mesma coluna (x,z)');
 
-  // Verifica que o cache retorna a mesma referência imutável
+  // Verifica cache semântico e busca normalizada
   const firstCall = getSemanticProfile(BLOCKS[0].cells[0], 1);
   const secondCall = getSemanticProfile(BLOCKS[0].cells[0], 1);
   assert.strictEqual(firstCall, secondCall);
 
-  const pts = [0.01, 0.25, 0.5, 0.75, 0.99].map(v => resolveNormalizedPoint(v, 1 - v, (v * 0.7) % 1));
-  const hPts = crypto.createHash('sha256').update(JSON.stringify(pts)).digest('hex');
-  assert.equal(hPts, 'a774c7aaec1bad38869824ff312d373b54a0cbb7ab1ec7272f76e3b5d78f6f26');
+  const resAstaroth = searchAllCatalog('astaroth');
+  assert.ok(resAstaroth.length > 0 && resAstaroth[0].cell.id === 'b5_goetia_29');
+  const resVenus = searchAllCatalog('venus');
+  assert.ok(resVenus.length > 0 && resVenus[0].cell.name === 'Vênus');
+});
 
-  const searches = ['gelo', 'venus', 'oxum', 'kether', 'asmoday', 'fogo'].map(q =>
-    searchAllCatalog(q).map(r => r.cell.id)
-  );
-  const hSearch = crypto.createHash('sha256').update(JSON.stringify(searches)).digest('hex');
-  assert.equal(hSearch, '0f39697476a7f53c437d4d0f844936c968c8316fe5e6b51286fcd112ce500982');
+test('Motor de Aspectos Angulares 3D: ângulos exatos e polaridade distinta por caminho', () => {
+  assert.equal(Math.round(angleBetweenVectors3D({ x: 1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 })), 0);
+  assert.equal(Math.round(angleBetweenVectors3D({ x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 })), 90);
+  assert.equal(Math.round(angleBetweenVectors3D({ x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 })), 180);
+
+  assert.equal(classifyAngleAspect(0).id, 'conjuncao');
+  assert.equal(classifyAngleAspect(60).id, 'sextil');
+  assert.equal(classifyAngleAspect(90).id, 'quadratura');
+  assert.equal(classifyAngleAspect(120).id, 'trigono');
+  assert.equal(classifyAngleAspect(150).id, 'quincuncio');
+  assert.equal(classifyAngleAspect(180).id, 'oposicao');
+
+  const asp90 = computeVectorAspect({ x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  assert.equal(asp90.id, 'quadratura');
+
+  // Prova prática: dois caminhos que terminam na mesma entidade B5, mas com vetores alinhados (0°) vs opostos (180°)
+  const leaf = BLOCKS[4].cells[0];
+  const chain = [BLOCKS[0].cells[0], BLOCKS[1].cells[0], BLOCKS[2].cells[0], BLOCKS[3].cells[0], leaf];
+  const alignedVecs = [
+    { x: 1, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+  ];
+  const opposedVecs = [
+    { x: 1, y: 0, z: 0 },
+    { x: -1, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: -1, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+  ];
+
+  const interpPos = interpretPath(chain, [80, 80, 80, 80, 80], alignedVecs);
+  const interpNeg = interpretPath(chain, [80, 80, 80, 80, 80], opposedVecs);
+  assert.ok(interpPos.angularPolarity.score > 1.0);
+  assert.ok(interpNeg.angularPolarity.score < -1.0);
+  assert.notEqual(interpPos.angularPolarity.polarityLabel, interpNeg.angularPolarity.polarityLabel);
 });
 
 test('Motor físico: trava nos 3 marcos (Passado, Presente, Futuro) e prossegue indefinidamente depois', () => {

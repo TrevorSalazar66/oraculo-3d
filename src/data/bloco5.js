@@ -206,16 +206,25 @@ export const BLOCO_5 = {
   cells: (() => {
     const cells = [];
 
-    // 1) Fatia Superior (y = 5, 4): 72 Anjos (6×6×2)
+    // Espiral concêntrica 6×6 (do centro solar para a periferia) para os 72 Anjos (9 Coros)
+    const SPIRAL_6X6 = [];
+    for (let z = 0; z < 6; z++) {
+      for (let x = 0; x < 6; x++) {
+        const dist = Math.hypot(x - 2.5, z - 2.5);
+        const angle = Math.atan2(z - 2.5, x - 2.5);
+        SPIRAL_6X6.push({ x, z, dist, angle });
+      }
+    }
+    SPIRAL_6X6.sort((a, b) => a.dist - b.dist || a.angle - b.angle);
+
+    // 1) Fatia Superior (y = 5, 4): 72 Anjos em espiral concêntrica por Coro (Kether/Serafins no centro -> Yesod na borda)
     ANJOS_72.forEach((name, idx) => {
       const y = idx < 36 ? 5 : 4;
-      const rem = idx % 36;
-      const z = Math.floor(rem / 6);
-      const x = rem % 6;
+      const slot = SPIRAL_6X6[idx % 36];
       const coro = ANJOS_COROS[Math.floor(idx / 8)];
       cells.push({
         id: `b5_anjo_${idx + 1}`,
-        x, y, z,
+        x: slot.x, y, z: slot.z,
         name: `${String(idx + 1).padStart(2, '0')} · ${name}`,
         shortName: name.slice(0, 8),
         category: '72 Anjos',
@@ -227,12 +236,13 @@ export const BLOCO_5 = {
       });
     });
 
-    // 2) Fatia Central (y = 3, 2): 4 Panteões em 4 quadrantes exatos de 3×3×2 = 18
+    // 2) Fatia Central (y = 3, 2): 4 Panteões alinhados à rosa elemental de B1 (Fogo, Ar, Terra, Água)
+    //    (-X,-Z) Fogo: Egípcio | (+X,-Z) Ar: Greco-Romano | (-X,+Z) Terra: Afro-brasileiro | (+X,+Z) Água: Nórdico
     const pantheons = [
-      { list: NORDICO_18, cat: 'Panteão Nórdico', color: '#38bdf8', ox: 0, oz: 0 },
-      { list: EGIPCIO_18, cat: 'Panteão Egípcio', color: '#f59e0b', ox: 3, oz: 0 },
-      { list: GRECO_ROMANO_18, cat: 'Panteão Greco-Romano', color: '#c084fc', ox: 0, oz: 3 },
-      { list: AFRO_18, cat: 'Panteão Afro-brasileiro', color: '#22c55e', ox: 3, oz: 3 },
+      { list: EGIPCIO_18, cat: 'Panteão Egípcio', color: '#f59e0b', ox: 0, oz: 0, quad: 'Quadrante Fogo' },
+      { list: GRECO_ROMANO_18, cat: 'Panteão Greco-Romano', color: '#c084fc', ox: 3, oz: 0, quad: 'Quadrante Ar' },
+      { list: AFRO_18, cat: 'Panteão Afro-brasileiro', color: '#22c55e', ox: 0, oz: 3, quad: 'Quadrante Terra' },
+      { list: NORDICO_18, cat: 'Panteão Nórdico', color: '#38bdf8', ox: 3, oz: 3, quad: 'Quadrante Água' },
     ];
 
     for (const p of pantheons) {
@@ -247,34 +257,66 @@ export const BLOCO_5 = {
           name,
           shortName: name.split(' / ')[0].slice(0, 8),
           category: p.cat,
-          subgroup: `Fatia Mercúrio · ${p.cat}`,
+          subgroup: `Fatia Mercúrio · ${p.cat} (${p.quad})`,
           color: p.color,
           floorName: y === 3 ? 'Andar 3 · Panteões II (Mercúrio)' : 'Andar 2 · Panteões I (Mercúrio)',
           description: desc,
-          keywords: [p.cat, 'Mediação/Mercúrio', name.split(' / ')[0]],
+          keywords: [p.cat, 'Mediação/Mercúrio', p.quad],
         });
       });
     }
 
-    // 3) Fatia Inferior (y = 1, 0): 72 Goetia (6×6×2)
+    // 3) Fatia Inferior (y = 1, 0): 72 Goetia distribuídos por afinidade elemental (4 quadrantes de 18)
+    //    Quebra o espelhamento vertical artificial Anjo#k <-> Goetia#k e alinha à planta elemental de B1
+    const goetiaBuckets = { fogo: [], ar: [], terra: [], agua: [] };
     GOETIA_72.forEach(([name, desc], idx) => {
-      const y = idx < 36 ? 1 : 0;
-      const rem = idx % 36;
-      const z = Math.floor(rem / 6);
-      const x = rem % 6;
-      cells.push({
-        id: `b5_goetia_${idx + 1}`,
-        x, y, z,
-        name: `${String(idx + 1).padStart(2, '0')} · ${name}`,
-        shortName: name.slice(0, 8),
-        category: '72 Goetia',
-        subgroup: 'Ars Goetia · Polo Telúrico/Saturação',
-        color: '#ef4444',
-        floorName: y === 1 ? 'Andar 1 · Goetia II (Sal)' : 'Andar 0 · Goetia I (Sal)',
-        description: `Entidade nº ${idx + 1} da Goetia (fatia Sal · compressão/força telúrica). ${desc}`,
-        keywords: ['72 Goetia', 'Saturação/Sal', name],
-      });
+      const txt = `${name} ${desc}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      let pref = 'terra';
+      if (/fogo|igne|chama|combate|ira|batalha|paixao|desejo|relampago|guerra|rei/.test(txt)) pref = 'fogo';
+      else if (/ciencia|logica|retorica|idioma|astrolog|astronomia|geometria|mente|vento|ar\b|filosofia/.test(txt)) pref = 'ar';
+      else if (/agua|mar|mare|afetiv|amor|amizade|emocion|ocult|sonho|memoria|lua/.test(txt)) pref = 'agua';
+      goetiaBuckets[pref].push({ name, desc, num: idx + 1 });
     });
+
+    // Balanceia exatamente 18 entidades por quadrante elemental (4 × 18 = 72)
+    const quadOrder = [
+      { key: 'fogo', ox: 0, oz: 0, label: 'Quadrante Fogo' },
+      { key: 'ar', ox: 3, oz: 0, label: 'Quadrante Ar' },
+      { key: 'terra', ox: 0, oz: 3, label: 'Quadrante Terra' },
+      { key: 'agua', ox: 3, oz: 3, label: 'Quadrante Água' },
+    ];
+    const overflow = [];
+    for (const q of quadOrder) {
+      while (goetiaBuckets[q.key].length > 18) {
+        overflow.push(goetiaBuckets[q.key].pop());
+      }
+    }
+    for (const q of quadOrder) {
+      while (goetiaBuckets[q.key].length < 18 && overflow.length > 0) {
+        goetiaBuckets[q.key].push(overflow.shift());
+      }
+    }
+
+    for (const q of quadOrder) {
+      goetiaBuckets[q.key].forEach((entry, idx) => {
+        const y = idx < 9 ? 1 : 0;
+        const rem = idx % 9;
+        const z = q.oz + Math.floor(rem / 3);
+        const x = q.ox + (rem % 3);
+        cells.push({
+          id: `b5_goetia_${entry.num}`,
+          x, y, z,
+          name: `${String(entry.num).padStart(2, '0')} · ${entry.name}`,
+          shortName: entry.name.slice(0, 8),
+          category: '72 Goetia',
+          subgroup: `Ars Goetia · ${q.label}`,
+          color: '#ef4444',
+          floorName: y === 1 ? 'Andar 1 · Goetia II (Sal)' : 'Andar 0 · Goetia I (Sal)',
+          description: `Entidade nº ${entry.num} da Goetia (fatia Sal · ${q.label}). ${entry.desc}`,
+          keywords: ['72 Goetia', 'Saturação/Sal', q.label],
+        });
+      });
+    }
 
     return cells;
   })(),

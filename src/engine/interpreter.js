@@ -1,5 +1,10 @@
 import { BLOCKS } from '../data/index.js';
 import { getSemanticProfile } from './semantics.js';
+import {
+  cellOffsetVector,
+  computeVectorAspect,
+  summarizePathAspects,
+} from './aspects.js';
 
 const LAYER_ROLES = [
   'Clima-Raiz (B1)',
@@ -146,9 +151,10 @@ function buildSpecialNuance(chain, profiles) {
 }
 
 /**
- * Interpreta o caminho fractal completo `chain = [cellB1, ..., cellBk]` (com intensidades opcionais [0..100])
+ * Interpreta o caminho fractal completo `chain = [cellB1, ..., cellBk]`
+ * (com intensidades opcionais [0..100] e vetores locais 3D opcionais para cálculo de aspectos recursivos)
  */
-export function interpretPath(chain, intensities = null) {
+export function interpretPath(chain, intensities = null, localVecs = null) {
   if (!chain || chain.length === 0) return null;
 
   const levelIndex = chain.length - 1;
@@ -159,6 +165,19 @@ export function interpretPath(chain, intensities = null) {
   const parentCell = levelIndex > 0 ? chain[levelIndex - 1] : rootCell;
   const parentProfile = levelIndex > 0 ? profiles[levelIndex - 1] : rootProfile;
   const curProfile = profiles[levelIndex];
+
+  // Vetor geométrico de cada camada em relação ao centro do seu bloco (permite aspectos angulares recursivos)
+  const layerVecs = chain.map((cell, i) => {
+    const lv = localVecs && localVecs[i];
+    if (lv && Math.hypot(lv.x, lv.y, lv.z) > 1e-4) return lv;
+    return cellOffsetVector(cell, BLOCKS[i].size);
+  });
+
+  const stepAspects = [];
+  for (let i = 1; i < chain.length; i++) {
+    stepAspects.push(computeVectorAspect(layerVecs[i - 1], layerVecs[i]));
+  }
+  const angularPolarity = summarizePathAspects(stepAspects);
 
   const instanceTotal = INSTANCE_COUNTS[levelIndex];
   const instanceLabel =
@@ -183,6 +202,7 @@ export function interpretPath(chain, intensities = null) {
         badgeColor: currentCell.color,
         summary: `Este é um dos 27 climas-raiz da matriz. Tudo o que existe nos 216.000.000 de subcubos abaixo dele (de B2 até B5) herda esta atmosfera de ${curProfile.elementLabel} em regime de ${curProfile.triaShort}.`,
       },
+      angularPolarity,
       layeredNarrative: `Como camada de base, ${currentCell.name} define o terreno e a temperatura energética para todos os blocos internos (64 motores de B2, 125 códigos de B3, 125 oráculos de B4 e 216 entidades de B5 que existem exclusivamente sob este endereço).`,
       specialNuance: null,
       possibilities: {
@@ -197,6 +217,7 @@ export function interpretPath(chain, intensities = null) {
           cell: currentCell,
           profile: curProfile,
           intensity: intensities ? intensities[0] : null,
+          aspect: null,
           effect: `Define a atmosfera-raiz de ${curProfile.elementLabel} em ${curProfile.triaShort}.`,
         },
       ],
@@ -206,6 +227,7 @@ export function interpretPath(chain, intensities = null) {
   // Camadas B2..B5 (há caminho superior real!)
   const chemistry = analyzeChemistry(rootProfile, parentProfile, curProfile);
   const specialNuance = buildSpecialNuance(chain, profiles);
+  const lastAspect = stepAspects[stepAspects.length - 1];
 
   // Narrativa sobreposta passo a passo
   const middleParts = [];
@@ -224,14 +246,18 @@ export function interpretPath(chain, intensities = null) {
       ? `, ${middleParts.join(', ')}`
       : '';
 
-  const layeredNarrative = `Aqui, o signo puro "${currentCell.name}" não opera isolado — ele existe especificamente dentro da instância gerada pelo clima-raiz "${rootCell.name}" (${rootProfile.elementLabel} · ${rootProfile.triaShort})${bridgeText}. Na prática, o campo de ${rootProfile.domainLabel.toLowerCase()} e o filtro de ${parentCell.name} moldam como ${currentCell.name} se manifesta: direcionando sua essência (${curProfile.domainLabel.toLowerCase()}) sob um regime de ${rootProfile.triaShort}.`;
+  const aspectClause = lastAspect
+    ? ` Geometricamente, entra em ${lastAspect.name} (${lastAspect.angle}°, ${lastAspect.role.toLowerCase()}) em relação à camada superior (${parentCell.name}), resultando em polaridade global de ${angularPolarity.polarityLabel}.`
+    : '';
+
+  const layeredNarrative = `Aqui, o signo puro "${currentCell.name}" não opera isolado — ele existe especificamente dentro da instância gerada pelo clima-raiz "${rootCell.name}" (${rootProfile.elementLabel} · ${rootProfile.triaShort})${bridgeText}. Na prática, o campo de ${rootProfile.domainLabel.toLowerCase()} e o filtro de ${parentCell.name} moldam como ${currentCell.name} se manifesta: direcionando sua essência (${curProfile.domainLabel.toLowerCase()}) sob um regime de ${rootProfile.triaShort}.${aspectClause}`;
 
   // 3 Possibilidades concretas de interpretação
   const parentClause =
     chain.length >= 3 ? ` e articulado por ${parentCell.name}` : '';
-  const flow = `Em fluxo (${chemistry.badge.split(' / ')[0]}): "${currentCell.name}" expressa ${curProfile.flow}, potencializado pelo terreno de ${rootCell.name}${parentClause}.`;
+  const flow = `Em fluxo (${chemistry.badge.split(' / ')[0]} · ${angularPolarity.polarityLabel}): "${currentCell.name}" expressa ${curProfile.flow}, potencializado pelo terreno de ${rootCell.name}${parentClause}.`;
 
-  const tension = `Sob saturação ou atrito: o acúmulo entre ${rootCell.name} e ${currentCell.name} pode deslocar a leitura para ${curProfile.tension} — sinal de excesso de ${rootProfile.triaShort.toLowerCase()} ou falta de contrapeso elemental.`;
+  const tension = `Sob saturação ou atrito: o acúmulo entre ${rootCell.name} e ${currentCell.name} pode deslocar a leitura para ${curProfile.tension} — sinal de excesso de ${rootProfile.triaShort.toLowerCase()} ou inversão angular (${lastAspect ? `${lastAspect.angle}° ${lastAspect.name}` : 'sem contrapeso'}).`;
 
   const action =
     chain.length >= 3
@@ -240,6 +266,7 @@ export function interpretPath(chain, intensities = null) {
 
   const stack = chain.map((cell, i) => {
     const p = profiles[i];
+    const asp = i > 0 ? stepAspects[i - 1] : null;
     let effect = '';
     if (i === 0) effect = `Atmosfera global: ${p.elementLabel} em regime ${p.triaShort}.`;
     else if (i === 1) effect = `Motor de ação/psique: move a energia via ${p.domainLabel.toLowerCase()}.`;
@@ -253,6 +280,7 @@ export function interpretPath(chain, intensities = null) {
       cell,
       profile: p,
       intensity: intensities ? intensities[i] : null,
+      aspect: asp,
       effect,
     };
   });
@@ -267,6 +295,7 @@ export function interpretPath(chain, intensities = null) {
       profile: curProfile,
     },
     chemistry,
+    angularPolarity,
     layeredNarrative,
     specialNuance,
     possibilities: { flow, tension, action },

@@ -27,28 +27,34 @@ function buildConstellationSig(graph) {
 function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
   const chain = res.layers.map(l => l.cell);
   const intensities = res.layers.map(l => l.intensity);
-  const interp = interpretPath(chain, intensities);
+  const localVecs = res.layers.map(l => l.localVec);
+  const interp = interpretPath(chain, intensities, localVecs);
   const chem = interp.chemistry;
+  const ang = interp.angularPolarity;
   const pure = interp.pureSign;
 
   const layersHtml = res.layers
-    .map(
-      (l) => `<div class="layer-row">
+    .map((l, idx) => {
+      const asp = interp.stack[idx]?.aspect;
+      const aspBadge = asp
+        ? `<span style="font-size:9.5px;color:${asp.color};margin-left:4px;white-space:nowrap" title="${escapeHtml(asp.role)}">${asp.symbol} ${asp.angle}°</span>`
+        : '';
+      return `<div class="layer-row">
         <span class="layer-lvl">B${l.level}</span>
-        <span class="layer-name">${escapeHtml(l.cell.name)}</span>
+        <span class="layer-name">${escapeHtml(l.cell.name)}${aspBadge}</span>
         <span class="layer-pct">${l.intensity}%</span>
         <div class="intensity-track">
           <div class="intensity-fill" style="width:${l.intensity}%;background:${l.cell.color}"></div>
         </div>
-      </div>`
-    )
+      </div>`;
+    })
     .join('');
 
   return `
     <div class="section-card">
       <div class="section-head">
         <span class="section-title">${escapeHtml(slotTitle)} · 5 Camadas</span>
-        <span class="chem-badge" style="background:${chem.badgeColor}">${escapeHtml(chem.badge.split(' / ')[0])}</span>
+        <span class="chem-badge" style="background:${ang.polarityColor}">${escapeHtml(ang.polarityLabel)}</span>
       </div>
       ${triggerNote ? `<div style="font-size:11px;color:#93c5fd;margin-bottom:7px">${escapeHtml(triggerNote)}</div>` : ''}
       ${layersHtml}
@@ -64,10 +70,12 @@ function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
 
     <div class="section-card">
       <div class="section-head">
-        <span class="section-title">Camadas Sobrepostas pelo Caminho</span>
+        <span class="section-title">Camadas Sobrepostas & Aspectos 3D</span>
+        <span class="chem-badge" style="background:${chem.badgeColor}">${escapeHtml(chem.badge.split(' / ')[0])}</span>
       </div>
       <p class="section-body" style="margin-bottom:6px">${escapeHtml(interp.layeredNarrative)}</p>
-      <p class="section-body" style="color:#cbd5e1;font-size:12px">${escapeHtml(chem.summary)}</p>
+      <p class="section-body" style="color:#cbd5e1;font-size:12px;margin-bottom:5px">${escapeHtml(ang.summary)}</p>
+      <p class="section-body" style="color:#94a3b8;font-size:11.5px">${escapeHtml(chem.summary)}</p>
       ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
     </div>
 
@@ -408,12 +416,15 @@ export function renderCastConstellationTab(ctx) {
               .join('');
 
             const edgesHtml = c.edges
-              .map(
-                (e) => `<div class="edge-row">
-                  <span><strong>N#${e.a + 1} ↔ N#${e.b + 1}</strong> · d=${e.dist} / alc=${e.effectiveReach} · ${escapeHtml(e.affinity.reason)}</span>
+              .map((e) => {
+                const aspTxt = e.aspect
+                  ? `<span style="color:${e.aspect.color};font-weight:700">${e.aspect.symbol} ${e.aspect.angle}° ${escapeHtml(e.aspect.name)}</span> · `
+                  : '';
+                return `<div class="edge-row">
+                  <span><strong>N#${e.a + 1} ↔ N#${e.b + 1}</strong> · ${aspTxt}d=${e.dist} · ${escapeHtml(e.affinity.reason)}</span>
                   <span class="edge-kind edge-${e.affinity.kind}">${escapeHtml(e.affinity.kind)}</span>
-                </div>`
-              )
+                </div>`;
+              })
               .join('');
 
             const memberResList = c.nodes.map(i => items[i].resolved);

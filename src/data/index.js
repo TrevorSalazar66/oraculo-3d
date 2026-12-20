@@ -71,6 +71,7 @@ export function resolveNormalizedPoint(u, v, w) {
       level: i + 1,
       size: N,
       coord: { x: ix, y: iy, z: iz },
+      localVec: { x: dx, y: dy, z: dz },
       cell,
       intensity,
     });

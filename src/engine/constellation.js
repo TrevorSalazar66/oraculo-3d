@@ -6,6 +6,7 @@
 //   passo-a-passo sem fundir tudo numa única massa.
 
 import { getSemanticProfile } from './semantics.js';
+import { computeVectorAspect } from './aspects.js';
 
 export const CONSTELLATION_COLORS = [
   '#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#c084fc',
@@ -218,8 +219,17 @@ export function buildEmergingConstellations(items) {
       const dist = Math.hypot(pi.x - pj.x, pi.y - pj.y, pi.z - pj.z);
 
       const aff = computePairAffinity(nodeReaches[i], nodeReaches[j], items[i].resolved, items[j].resolved);
+      const aspect = computeVectorAspect(pi, pj);
+      const aspectReachMod =
+        aspect.id === 'conjuncao' || aspect.id === 'trigono'
+          ? 1.07
+          : aspect.id === 'sextil'
+            ? 1.04
+            : aspect.id === 'quadratura' || aspect.id === 'oposicao'
+              ? 0.96
+              : 1.0;
       const baseAvg = (nodeReaches[i].radius + nodeReaches[j].radius) * 0.5;
-      const effectiveReach = Math.round(baseAvg * aff.multiplier);
+      const effectiveReach = Math.round(baseAvg * aff.multiplier * aspectReachMod);
 
       if (dist <= effectiveReach) {
         candidates.push({
@@ -229,6 +239,7 @@ export function buildEmergingConstellations(items) {
           effectiveReach,
           strength: Math.max(0.15, Math.min(1, 1 - dist / (effectiveReach + 1))),
           affinity: aff,
+          aspect,
         });
       }
     }
