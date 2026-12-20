@@ -50,6 +50,7 @@ import {
   extractSymbolicEssence,
 } from '../src/engine/depth.js';
 import { buildReadingExportText } from '../src/ui/castView.js';
+import { handleJsonRpcMessage } from '../mcp/server.mjs';
 
 test('Catálogo completo: 5 camadas cúbicas perfeitas totalizando 557 entradas', () => {
   assert.equal(BLOCKS.length, 5);
@@ -611,4 +612,68 @@ test('Caminho completo B2→B4 altera o significado real mesmo com mesmo B1 e me
   const eqDepth = buildConstellationDepthReading(eqConst, eqItems, { nodeFields: [null, null] });
   assert.ok(eqDepth.pratica.includes('Equilíbrio (2⚖)'), `Esperava Equilíbrio (2⚖), obtido: ${eqDepth.pratica}`);
   assert.ok(!eqDepth.pratica.includes('0▲'), `Não pode cair em 0▲: ${eqDepth.pratica}`);
+});
+
+test('Servidor MCP local (stdio JSON-RPC 2.0): initialize, tools/list, resources e todas as 5 ferramentas', () => {
+  const initRes = handleJsonRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.equal(initRes.result.serverInfo.name, 'oraculo-3d');
+
+  const listRes = handleJsonRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  assert.equal(listRes.result.tools.length, 5);
+
+  const resList = handleJsonRpcMessage({ jsonrpc: '2.0', id: 3, method: 'resources/list' });
+  assert.equal(resList.result.resources.length, 2);
+
+  const legRead = handleJsonRpcMessage({ jsonrpc: '2.0', id: 4, method: 'resources/read', params: { uri: 'oraculo://legenda' } });
+  assert.ok(legRead.result.contents[0].text.includes('Potencializa'));
+
+  // 1) oraculo_tiragem
+  const castRes = handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 5,
+    method: 'tools/call',
+    params: { name: 'oraculo_tiragem', arguments: { question: 'Teste MCP', nodes: 6 } },
+  });
+  const castTxt = castRes.result.content[0].text;
+  assert.ok(castTxt.includes('Teste MCP') && castTxt.includes('## Herança Hierárquica por Nodo'));
+
+  // 2) oraculo_consultar_celula
+  const cellRes = handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'oraculo_consultar_celula', arguments: { query: 'Osíris' } },
+  });
+  assert.ok(cellRes.result.content[0].text.includes('Osíris'));
+
+  // 3) oraculo_face_herdada
+  const faceRes = handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 7,
+    method: 'tools/call',
+    params: {
+      name: 'oraculo_face_herdada',
+      arguments: { b1: 'Terra · Sal', b2: 'Calcinação', b3: 'A Torre', b4: 'Fehu', b5: 'Osíris' },
+    },
+  });
+  const faceTxt = faceRes.result.content[0].text;
+  assert.ok(faceTxt.includes('Calcinação') && faceTxt.includes('A Torre') && faceTxt.includes('Osíris'));
+
+  // 4) oraculo_comparar_interacao
+  const interRes = handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 8,
+    method: 'tools/call',
+    params: { name: 'oraculo_comparar_interacao', arguments: { signA: 'Saturno', signB: 'Marte', angle: 90 } },
+  });
+  assert.ok(interRes.result.content[0].text.includes('Saturno') && interRes.result.content[0].text.includes('Marte'));
+
+  // 5) oraculo_resolver_coordenada
+  const coordRes = handleJsonRpcMessage({
+    jsonrpc: '2.0',
+    id: 9,
+    method: 'tools/call',
+    params: { name: 'oraculo_resolver_coordenada', arguments: { gx: 900, gy: 900, gz: 900 } },
+  });
+  assert.ok(coordRes.result.content[0].text.includes('(900, 900, 900)'));
 });
