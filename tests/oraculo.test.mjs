@@ -557,3 +557,36 @@ test('Regressão de qualidade: escala de polaridade, isoladas 0/6f, pivô real, 
   assert.ok(md.includes('## Herança Hierárquica por Nodo'));
   assert.ok(!/\b1 elos\b/.test(md), 'Markdown não deve conter "1 elos"');
 });
+
+test('Caminho completo B2→B4 altera o significado real mesmo com mesmo B1 e mesmo B5 (ex.: dois Osíris)', () => {
+  const terraSal = getCellAt(0, 0, 0, 2);
+  const osiris = BLOCKS[4].cells.find(c => c.name.includes('Osíris'));
+  assert.ok(terraSal && osiris);
+
+  // Dois caminhos com EXATAMENTE o mesmo B1 (Terra·Sal) e o mesmo B5 (Osíris), mas B2, B3 e B4 distintos
+  const pathA = [terraSal, BLOCKS[1].cells[0], BLOCKS[2].cells[10], BLOCKS[3].cells[5], osiris];
+  const pathB = [terraSal, BLOCKS[1].cells[25], BLOCKS[2].cells[60], BLOCKS[3].cells[95], osiris];
+
+  const interpA = interpretPath(pathA);
+  const interpB = interpretPath(pathB);
+  const depthA = buildCellDepthReading(osiris, 5, interpA);
+  const depthB = buildCellDepthReading(osiris, 5, interpB);
+
+  // Narrativa sobreposta e todas as 3 possibilidades devem diferir
+  assert.notEqual(interpA.layeredNarrative, interpB.layeredNarrative);
+  assert.notEqual(interpA.possibilities.flow, interpB.possibilities.flow);
+  assert.notEqual(interpA.possibilities.tension, interpB.possibilities.tension);
+  assert.notEqual(interpA.possibilities.action, interpB.possibilities.action);
+
+  // Todas as 4 dimensões (Prática, Esotérica, Psicológica, Filosófica) devem diferir e citar B2 e B3 reais
+  assert.notEqual(depthA.pratica, depthB.pratica);
+  assert.notEqual(depthA.esoterica, depthB.esoterica);
+  assert.notEqual(depthA.psicologica, depthB.psicologica);
+  assert.notEqual(depthA.filosofica, depthB.filosofica);
+
+  assert.ok(depthA.pratica.includes(pathA[1].name) && depthA.pratica.includes(pathA[2].name));
+  assert.ok(depthB.pratica.includes(pathB[1].name) && depthB.pratica.includes(pathB[2].name));
+  assert.ok(depthA.esoterica.includes(pathA[1].name) && depthA.esoterica.includes(pathA[2].name));
+  assert.ok(depthA.psicologica.includes(pathA[1].name) && depthA.psicologica.includes(pathA[2].name));
+  assert.ok(depthA.filosofica.includes(pathA[1].name) && depthA.filosofica.includes(pathA[2].name));
+});

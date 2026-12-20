@@ -169,11 +169,49 @@ export function buildCellDepthReading(cell, level, interp = null) {
 
   const root = interp.stack[0];
   const parent = interp.stack[interp.stack.length - 2];
+  const b2Layer = interp.stack.length >= 3 ? interp.stack[1] : null;
+  const b3Layer = interp.stack.length >= 4 ? interp.stack[2] : null;
+  const b4Layer = interp.stack.length >= 5 ? interp.stack[3] : null;
   const vInt = interp.verticalInteraction;
+  const mod = interp.intermediateModulation;
   const polKey = polarityKeyFromLabel(interp.angularPolarity?.polarityLabel);
   const polDesc = POLARITY_DEPTH[polKey];
+  const fullPathLabel = interp.stack.map(s => s.cell.name).join(' › ');
+
+  const b2Ess = b2Layer ? extractSymbolicEssence(b2Layer.cell.description, 0) : '';
+  const b3Ess = b3Layer ? extractSymbolicEssence(b3Layer.cell.description, 0) : '';
+  const b4Ess = b4Layer ? extractSymbolicEssence(b4Layer.cell.description, 0) : '';
+
   const vClause = vInt?.lastStep
     ? ` No degrau imediato, ${parent.cell.name} ${vInt.lastStep.verb} ${cell.name} (${vInt.lastStep.label.toLowerCase()}).`
+    : '';
+
+  // Modulação prática das camadas intermediárias (B2, B3, B4) + gargalo vertical
+  const pracMiddleParts = [];
+  if (b2Layer) pracMiddleParts.push(`em B2, "${b2Layer.cell.name}" (${b2Layer.cell.category}) direciona o método prático via ${b2Ess}`);
+  if (b3Layer) pracMiddleParts.push(`em B3, "${b3Layer.cell.name}" (${b3Layer.cell.category}) define a estrutura simbólica de ${b3Ess}`);
+  if (b4Layer) pracMiddleParts.push(`em B4, "${b4Layer.cell.name}" (${b4Layer.cell.category}) traduz o processo no sinal concreto de ${b4Ess}`);
+  const pracMiddleClause = pracMiddleParts.length > 0 ? ` Pelo caminho intermediário: ${pracMiddleParts.join('; ')}.` : '';
+  const bottleneckPractical = mod?.sharpestStep
+    ? ` Atenção ao gargalo em B${mod.sharpestStep.fromLevel}→B${mod.sharpestStep.toLevel} (${mod.sharpestStep.fromName} ${mod.sharpestStep.interaction.symbol} ${mod.sharpestStep.interaction.verb} ${mod.sharpestStep.toName}): destravar essa passagem libera toda a pilha.`
+    : '';
+
+  // Descida esotérica/alquímica passo a passo (B1 → B2 → B3 → B4 → B5)
+  const esoSteps = [];
+  if (b2Layer) {
+    const op = b2Layer.interaction ? `${b2Layer.interaction.symbol} ${b2Layer.interaction.verb}` : 'canaliza';
+    esoSteps.push(`B1→B2 (${root.cell.name} ${op} ${b2Layer.cell.name}: ${b2Ess})`);
+  }
+  if (b3Layer) {
+    const op = b3Layer.interaction ? `${b3Layer.interaction.symbol} ${b3Layer.interaction.verb}` : 'codifica';
+    esoSteps.push(`B2→B3 (${b2Layer.cell.name} ${op} ${b3Layer.cell.name}: ${b3Ess})`);
+  }
+  if (b4Layer) {
+    const op = b4Layer.interaction ? `${b4Layer.interaction.symbol} ${b4Layer.interaction.verb}` : 'projeta';
+    esoSteps.push(`B3→B4 (${b3Layer.cell.name} ${op} ${b4Layer.cell.name}: ${b4Ess})`);
+  }
+  const esoChainClause = esoSteps.length > 0
+    ? ` Descida alquímica pelas camadas intermediárias: ${esoSteps.join(' → ')}.`
     : '';
 
   const rootBase = DOMAIN_DEPTH[root.profile.domain] || DOMAIN_DEPTH.fluxo;
@@ -183,15 +221,48 @@ export function buildCellDepthReading(cell, level, interp = null) {
     ? `Como o clima-raiz (${root.cell.name}) e "${cell.name}" compartilham o mesmo eixo de ${prof.domainLabel.toLowerCase()}, ocorre amplificação direta em dupla camada: a temática se intensifica e ganha nitidez máxima, exigindo medida consciente para não saturar em ${prof.tension}.`
     : `A sobreposição com ${root.cell.name} (${root.profile.domainLabel.toLowerCase()}) cria uma camada psíquica dupla: o terreno profundo de ${root.profile.domainLabel.toLowerCase()} colore o modo como você vivencia ${prof.domainLabel.toLowerCase()}. Sob excesso, vigie ${prof.tension}.`;
 
+  // Camada psicológica das estruturas intermediárias (B2 motor psíquico/junguiano + B3 espelho arquetípico + B4 sinal)
+  const psychMiddleParts = [];
+  if (b2Layer) {
+    psychMiddleParts.push(`o motor psíquico de B2 ("${b2Layer.cell.name}" · ${b2Layer.profile.domainLabel.toLowerCase()}: ${b2Ess})`);
+  }
+  if (b3Layer) {
+    psychMiddleParts.push(`o espelho arquetípico de B3 ("${b3Layer.cell.name}" · ${b3Layer.profile.domainLabel.toLowerCase()}: ${b3Ess})`);
+  }
+  if (b4Layer) {
+    psychMiddleParts.push(`a lente perceptiva de B4 ("${b4Layer.cell.name}": ${b4Ess})`);
+  }
+  const psychMiddleClause = psychMiddleParts.length > 0
+    ? ` O que torna este "${cell.name}" psicologicamente único neste caminho é a mediação de ${psychMiddleParts.join(' somada a ')}.`
+    : '';
+
   const philOverlap = sameDomain
     ? `Por estar enraizado em ${root.cell.name} sob a mesma chave simbólica de ${prof.domainLabel.toLowerCase()}, o signo não se dilui em contradições externas — ele cobra coerência radical entre intenção, meio e consequência.`
     : `Ao mesmo tempo, o terreno superior de ${root.cell.name} lembra que nenhum símbolo existe no vácuo: ${lowerFirst(rootBase.filosofica)}`;
 
+  // Diálogo filosófico com B2/B3 (somente se trouxer um eixo temático novo, evitando qualquer repetição)
+  const usedDomains = new Set([prof.domain, root.profile.domain]);
+  let philMiddleClause = '';
+  if (b2Layer && !usedDomains.has(b2Layer.profile.domain)) {
+    usedDomains.add(b2Layer.profile.domain);
+    const b2Phil = DOMAIN_DEPTH[b2Layer.profile.domain]?.filosofica;
+    philMiddleClause += ` A passagem por B2 ("${b2Layer.cell.name}") acrescenta uma inflexão própria de ${b2Layer.profile.domainLabel.toLowerCase()}${b2Phil ? `: ${lowerFirst(b2Phil)}` : '.'}`;
+  } else if (b2Layer) {
+    philMiddleClause += ` A passagem por B2 ("${b2Layer.cell.name}": ${b2Ess}) aprofunda esse mesmo eixo no plano operacional.`;
+  }
+  if (b3Layer && !usedDomains.has(b3Layer.profile.domain)) {
+    usedDomains.add(b3Layer.profile.domain);
+    const b3Phil = DOMAIN_DEPTH[b3Layer.profile.domain]?.filosofica;
+    philMiddleClause += ` Já B3 ("${b3Layer.cell.name}") introduz o contraponto de ${b3Layer.profile.domainLabel.toLowerCase()}${b3Phil ? `: ${lowerFirst(b3Phil)}` : '.'}`;
+  } else if (b3Layer) {
+    philMiddleClause += ` Já B3 ("${b3Layer.cell.name}": ${b3Ess}) reforça e codifica simbolicamente esse percurso até ${b4Layer ? `"${b4Layer.cell.name}" e ` : ''}"${cell.name}".`;
+  }
+
   return {
-    pratica: `Nesta face herdada (${root.cell.name} › ... › ${cell.name}), ${lowerFirst(base.pratica)} Como está mergulhado no terreno de ${root.cell.name} (${root.profile.elementLabel} · ${root.profile.triaShort}) e ${polDesc}, a execução prática precisa respeitar o ritmo desse clima-raiz.${vClause}`,
-    esoterica: `"${cell.name}" (${catDesc}) manifesta aqui uma face específica e irrepetível: a atmosfera-raiz de ${root.cell.name} (${TRIA_DEPTH_PHRASE[root.profile.tria]}) filtra a natureza original de ${prof.elementLabel}/${prof.triaShort}. ${interp.chemistry.summary}${interp.specialNuance ? ` ${interp.specialNuance}` : ''}`,
-    psicologica: `${base.psicologica} ${psychOverlap}`,
-    filosofica: `${base.filosofica} ${philOverlap}`,
+    pratica: `Nesta face herdada (${fullPathLabel}), ${lowerFirst(base.pratica)} Como está mergulhado no terreno de ${root.cell.name} (${root.profile.elementLabel} · ${root.profile.triaShort}) e ${polDesc}, a execução prática precisa respeitar o ritmo desse clima-raiz.${pracMiddleClause}${vClause}${bottleneckPractical}`,
+    esoterica: `"${cell.name}" (${catDesc}) manifesta aqui uma face específica e irrepetível: a atmosfera-raiz de ${root.cell.name} (${TRIA_DEPTH_PHRASE[root.profile.tria]}) filtra a natureza original de ${prof.elementLabel}/${prof.triaShort}.${esoChainClause} ${interp.chemistry.summary}${interp.specialNuance ? ` ${interp.specialNuance}` : ''}`,
+    psicologica: `${base.psicologica} ${psychOverlap}${psychMiddleClause}`,
+    filosofica: `${base.filosofica} ${philOverlap}${philMiddleClause}`,
   };
 }
 

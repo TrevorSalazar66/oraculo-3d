@@ -245,43 +245,108 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
   const specialNuance = buildSpecialNuance(chain, profiles);
   const lastAspect = stepAspects[stepAspects.length - 1];
 
-  // Narrativa sobreposta passo a passo
+  // Essências simbólicas reais de cada camada intermediária (B2, B3, B4) + degrau mais tenso/harmônico da cadeia completa
+  const essences = chain.map((c) => extractEssence(c.description));
+  const b2Cell = chain.length >= 3 ? chain[1] : null;
+  const b3Cell = chain.length >= 4 ? chain[2] : null;
+  const b4Cell = chain.length >= 5 ? chain[3] : null;
+
+  // Identifica o gargalo mais crítico e o elo mais harmônico ao longo de TODA a cadeia B1→...→Bk
+  let sharpestStep = null;
+  let harmonicStep = null;
+  for (let i = 0; i < stepInteractions.length; i++) {
+    const inter = stepInteractions[i];
+    const asp = stepAspects[i];
+    const fromCell = chain[i];
+    const toCell = chain[i + 1];
+    const stepInfo = {
+      fromLevel: i + 1,
+      toLevel: i + 2,
+      fromName: fromCell.name,
+      toName: toCell.name,
+      interaction: inter,
+      aspect: asp,
+    };
+    const isTense = inter.op === 'restringe' || inter.saturated || asp.polarity < 0;
+    if (isTense) {
+      const score = (inter.op === 'restringe' ? 2 : 0) + (inter.saturated ? 1.5 : 0) + Math.abs(Math.min(0, asp.polarity));
+      if (!sharpestStep || score > sharpestStep._score) {
+        sharpestStep = { ...stepInfo, _score: score };
+      }
+    }
+    const isHarm = (inter.op === 'potencializa' && !inter.saturated) || inter.op === 'equilibra' || asp.polarity > 0;
+    if (isHarm) {
+      const score = (inter.op === 'potencializa' && !inter.saturated ? 1.5 : 0) + (inter.op === 'equilibra' ? 1.3 : 0) + Math.max(0, asp.polarity);
+      if (!harmonicStep || score > harmonicStep._score) {
+        harmonicStep = { ...stepInfo, _score: score };
+      }
+    }
+  }
+
+  // Narrativa sobreposta passo a passo integrando o significado REAL de B2, B3 e B4
   const middleParts = [];
-  if (chain.length >= 3) {
-    middleParts.push(`canalizado pelo motor de ${chain[1].name} (${profiles[1].domainLabel.toLowerCase()})`);
+  if (b2Cell) {
+    const step12 = stepInteractions[0];
+    middleParts.push(
+      `acionado pelo motor de ${b2Cell.name} (${b2Cell.category}: ${essences[1]}${step12 ? ` — ${rootCell.name} ${step12.verb} ${b2Cell.name}` : ''})`
+    );
   }
-  if (chain.length >= 4) {
-    middleParts.push(`filtrado pelo arquétipo ${chain[2].name}`);
+  if (b3Cell) {
+    const step23 = stepInteractions[1];
+    middleParts.push(
+      `estruturado pelo arquétipo ${b3Cell.name} (${b3Cell.category}: ${essences[2]}${step23 ? ` — ${b2Cell.name} ${step23.verb} ${b3Cell.name}` : ''})`
+    );
   }
-  if (chain.length >= 5) {
-    middleParts.push(`traduzido na lente oracular de ${chain[3].name}`);
+  if (b4Cell) {
+    const step34 = stepInteractions[2];
+    middleParts.push(
+      `traduzido na lente oracular de ${b4Cell.name} (${b4Cell.category}: ${essences[3]}${step34 ? ` — ${b3Cell.name} ${step34.verb} ${b4Cell.name}` : ''})`
+    );
   }
 
   const bridgeText =
     middleParts.length > 0
-      ? `, ${middleParts.join(', ')}`
+      ? `, ${middleParts.join('; ')}`
       : '';
 
   const aspectClause = lastAspect
-    ? ` Geometricamente, entra em ${lastAspect.name} (${lastAspect.angle}°, ${lastAspect.role.toLowerCase()}) em relação à camada superior (${parentCell.name}), resultando em polaridade global de ${angularPolarity.polarityLabel}.`
+    ? ` Geometricamente, a cadeia culmina em ${lastAspect.name} (${lastAspect.angle}°, ${lastAspect.role.toLowerCase()}) com ${parentCell.name}, resultando em polaridade global de ${angularPolarity.polarityLabel} (${angularPolarity.score > 0 ? '+' : ''}${angularPolarity.score}).`
     : '';
   const verticalClause = verticalInteraction?.lastStep
-    ? ` Na cadeia de signos, ${verticalInteraction.lastStep.summary}`
+    ? ` No degrau final, ${verticalInteraction.lastStep.summary}`
     : '';
 
-  const layeredNarrative = `Aqui, o signo puro "${currentCell.name}" não opera isolado — ele existe especificamente dentro da instância gerada pelo clima-raiz "${rootCell.name}" (${rootProfile.elementLabel} · ${rootProfile.triaShort})${bridgeText}. Na prática, o campo de ${rootProfile.domainLabel.toLowerCase()} e o filtro de ${parentCell.name} moldam como ${currentCell.name} se manifesta: direcionando sua essência (${curProfile.domainLabel.toLowerCase()}) sob um regime de ${rootProfile.triaShort}.${aspectClause}${verticalClause}`;
+  const layeredNarrative = `Aqui, o signo puro "${currentCell.name}" não opera isolado — ele existe especificamente dentro da instância gerada pelo clima-raiz "${rootCell.name}" (${rootProfile.elementLabel} · ${rootProfile.triaShort})${bridgeText}. Cada camada superior altera concretamente como "${currentCell.name}" (${essences[levelIndex]}) se manifesta sob o regime de ${rootProfile.triaShort}.${aspectClause}${verticalClause}`;
 
-  // 3 Possibilidades concretas de interpretação
-  const parentClause =
-    chain.length >= 3 ? ` e articulado por ${parentCell.name}` : '';
-  const flow = `Em fluxo (${chemistry.badge.split(' / ')[0]} · ${angularPolarity.polarityLabel}): "${currentCell.name}" expressa ${curProfile.flow}, potencializado pelo terreno de ${rootCell.name}${parentClause}.`;
+  // 3 Possibilidades concretas de interpretação integrando B1 → B2 → B3 → B4 → B5
+  const flowBridge = [
+    b2Cell ? `movido por ${b2Cell.name} (${profiles[1].domainLabel.toLowerCase()})` : null,
+    b3Cell ? `ordenado por ${b3Cell.name}` : null,
+    b4Cell ? `sinalizado por ${b4Cell.name}` : null,
+  ].filter(Boolean).join(', ');
+  const flow = `Em fluxo (${chemistry.badge.split(' / ')[0]} · ${angularPolarity.polarityLabel}): "${currentCell.name}" expressa ${curProfile.flow}, nascendo do terreno de ${rootCell.name}${flowBridge ? `, ${flowBridge}` : ''}.`;
 
-  const tension = `Sob saturação ou atrito: o acúmulo entre ${rootCell.name} e ${currentCell.name} pode deslocar a leitura para ${curProfile.tension} — sinal de excesso de ${rootProfile.triaShort.toLowerCase()} ou inversão angular (${lastAspect ? `${lastAspect.angle}° ${lastAspect.name}` : 'sem contrapeso'}).`;
+  const bottleneckClause = sharpestStep
+    ? ` O principal gargalo da pilha ocorre na passagem B${sharpestStep.fromLevel}→B${sharpestStep.toLevel} (${sharpestStep.fromName} ${sharpestStep.interaction.symbol} ${sharpestStep.interaction.verb} ${sharpestStep.toName}, ${sharpestStep.aspect.symbol} ${sharpestStep.aspect.angle}° ${sharpestStep.aspect.name}).`
+    : '';
+  const tension = `Sob saturação ou atrito: o acúmulo entre ${rootCell.name}${b2Cell ? `, ${b2Cell.name}` : ''}${b3Cell ? `, ${b3Cell.name}` : ''} e ${currentCell.name} pode deslocar a leitura para ${curProfile.tension} — sinal de excesso de ${rootProfile.triaShort.toLowerCase()} ou inversão angular (${lastAspect ? `${lastAspect.angle}° ${lastAspect.name}` : 'sem contrapeso'}).${bottleneckClause}`;
 
+  const actionParts = [];
+  if (b2Cell) actionParts.push(`processo/motor "${b2Cell.name}" (${essences[1]})`);
+  if (b3Cell) actionParts.push(`arquétipo "${b3Cell.name}"`);
+  if (b4Cell) actionParts.push(`sinal imediato "${b4Cell.name}"`);
   const action =
-    chain.length >= 3
-      ? `Chave de leitura: ${curProfile.question} (observando como "${parentCell.name}" atua como gatilho imediato sob ${rootCell.name}).`
+    actionParts.length > 0
+      ? `Chave de leitura: ${curProfile.question} (articulando ${actionParts.join(' → ')} dentro do clima de "${rootCell.name}").`
       : `Chave de leitura: ${curProfile.question} (observando como o terreno de "${rootCell.name}" molda essa força).`;
+
+  const intermediateModulation = {
+    b2: b2Cell ? { name: b2Cell.name, category: b2Cell.category, essence: essences[1], profile: profiles[1], interaction: stepInteractions[0], aspect: stepAspects[0] } : null,
+    b3: b3Cell ? { name: b3Cell.name, category: b3Cell.category, essence: essences[2], profile: profiles[2], interaction: stepInteractions[1], aspect: stepAspects[1] } : null,
+    b4: b4Cell ? { name: b4Cell.name, category: b4Cell.category, essence: essences[3], profile: profiles[3], interaction: stepInteractions[2], aspect: stepAspects[2] } : null,
+    sharpestStep,
+    harmonicStep,
+  };
 
   const stack = chain.map((cell, i) => {
     const p = profiles[i];
@@ -319,6 +384,7 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
     chemistry,
     angularPolarity,
     verticalInteraction,
+    intermediateModulation,
     layeredNarrative,
     specialNuance,
     possibilities: { flow, tension, action },

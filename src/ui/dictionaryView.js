@@ -67,11 +67,13 @@ function findCellWithLevel(cellId) {
   return { cell: fallback, levelIndex: 4 };
 }
 
-function buildChainForCell(targetCell, levelIndex, rootCell, b2Cell) {
+function buildChainForCell(targetCell, levelIndex, rootCell, b2Cell, b3Cell, b4Cell) {
   if (levelIndex === 0) return [targetCell];
   const chain = [rootCell];
   for (let i = 1; i < levelIndex; i++) {
     if (i === 1 && b2Cell) chain.push(b2Cell);
+    else if (i === 2 && b3Cell) chain.push(b3Cell);
+    else if (i === 3 && b4Cell) chain.push(b4Cell);
     else chain.push(BLOCKS[i].cells[0]);
   }
   chain.push(targetCell);
@@ -201,8 +203,10 @@ function renderInheritedFacesTab(dictState) {
   const selBlock = BLOCKS[selLvl];
   const rootCell = BLOCKS[0].cells.find(c => c.id === dictState.rootId) || getCellAt(0, 0, 2, 0);
   const b2Cell = BLOCKS[1].cells.find(c => c.id === dictState.b2Id) || BLOCKS[1].cells[0];
+  const b3Cell = BLOCKS[2].cells.find(c => c.id === dictState.b3Id) || BLOCKS[2].cells[0];
+  const b4Cell = BLOCKS[3].cells.find(c => c.id === dictState.b4Id) || BLOCKS[3].cells[0];
 
-  const chain = buildChainForCell(selCell, selLvl, rootCell, b2Cell);
+  const chain = buildChainForCell(selCell, selLvl, rootCell, b2Cell, b3Cell, b4Cell);
   const vecs = buildSyntheticVecs(chain.length, dictState.anglePreset);
   const interp = interpretPath(chain, null, vecs);
   const chem = interp.chemistry;
@@ -218,6 +222,14 @@ function renderInheritedFacesTab(dictState) {
     .map(c => `<option value="${c.id}" ${c.id === b2Cell.id ? 'selected' : ''}>B2: ${escapeHtml(c.name)} (${escapeHtml(c.category)})</option>`)
     .join('');
 
+  const b3Options = BLOCKS[2].cells
+    .map(c => `<option value="${c.id}" ${c.id === b3Cell.id ? 'selected' : ''}>B3: ${escapeHtml(c.name)} (${escapeHtml(c.category)})</option>`)
+    .join('');
+
+  const b4Options = BLOCKS[3].cells
+    .map(c => `<option value="${c.id}" ${c.id === b4Cell.id ? 'selected' : ''}>B4: ${escapeHtml(c.name)} (${escapeHtml(c.category)})</option>`)
+    .join('');
+
   const angleOptions = ANGLE_PRESETS
     .map(p => `<option value="${p.id}" ${p.id === dictState.anglePreset ? 'selected' : ''}>${escapeHtml(p.label)}</option>`)
     .join('');
@@ -229,7 +241,7 @@ function renderInheritedFacesTab(dictState) {
       : `<div class="faces-grid">
           ${SHOWCASE_ROOTS.map(({ coord, label }) => {
             const rCell = getCellAt(0, coord[0], coord[1], coord[2]);
-            const sampleChain = buildChainForCell(selCell, selLvl, rCell, b2Cell);
+            const sampleChain = buildChainForCell(selCell, selLvl, rCell, b2Cell, b3Cell, b4Cell);
             const sampleInterp = interpretPath(sampleChain, null, vecs);
             return `<div class="face-card" style="border-top:3px solid ${rCell.color}">
               <div class="face-card-head">
@@ -272,6 +284,16 @@ function renderInheritedFacesTab(dictState) {
             <label class="dict-field">
               <span>Motor Intermediário (B2)</span>
               <select class="context-select" id="dict-b2-select">${b2Options}</select>
+            </label>` : ''}
+          ${selLvl >= 3 ? `
+            <label class="dict-field">
+              <span>Arquétipo Hermético (B3)</span>
+              <select class="context-select" id="dict-b3-select">${b3Options}</select>
+            </label>` : ''}
+          ${selLvl >= 4 ? `
+            <label class="dict-field">
+              <span>Lente Oracular (B4)</span>
+              <select class="context-select" id="dict-b4-select">${b4Options}</select>
             </label>` : ''}
           <label class="dict-field">
             <span>Aspecto Angular 3D na Entrada</span>
@@ -532,6 +554,16 @@ export function renderDictionaryOverlay(overlayEl, dictState, onUpdate, onClose)
 
   overlayEl.querySelector('#dict-b2-select')?.addEventListener('change', (e) => {
     dictState.b2Id = e.target.value;
+    onUpdate();
+  });
+
+  overlayEl.querySelector('#dict-b3-select')?.addEventListener('change', (e) => {
+    dictState.b3Id = e.target.value;
+    onUpdate();
+  });
+
+  overlayEl.querySelector('#dict-b4-select')?.addEventListener('change', (e) => {
+    dictState.b4Id = e.target.value;
     onUpdate();
   });
 
