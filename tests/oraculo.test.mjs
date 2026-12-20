@@ -16,6 +16,8 @@ import { interpretConstellation, interpretPath } from '../src/engine/interpreter
 import {
   B1_FOCUS_GRAVITY,
   B1_STATIC_FOCI,
+  CORE_GRAVITY_MAX,
+  CORE_GRAVITY_MIN,
   DODECAHEDRON_VECTORS,
   LAUNCH_FORCE_MAX,
   LAUNCH_FORCE_MIN,
@@ -126,6 +128,10 @@ test('Motor físico: trava nos 3 marcos (Passado, Presente, Futuro) e prossegue 
   assert.equal(B1_STATIC_FOCI[0].gravity, B1_FOCUS_GRAVITY);
   const sim = createCastSimulation(30);
   const sim2 = createCastSimulation(6);
+  assert.ok(
+    sim.gravity >= CORE_GRAVITY_MIN && sim.gravity <= CORE_GRAVITY_MAX,
+    `Gravidade do núcleo deve estar em [${CORE_GRAVITY_MIN}, ${CORE_GRAVITY_MAX}], obtido ${sim.gravity}`
+  );
   assert.equal(sim.wanderingFoci.length, 3, 'Devem existir 3 focos gravitacionais errantes');
   assert.equal(sim.wanderingFoci[0].gravity, WANDER_FOCUS_GRAVITY);
   const w0Start = { ...sim.wanderingFoci[0].pos };

@@ -22,9 +22,9 @@
 
 ### 2.1. Modo Tiragem — Física Gravitacional no Supercubo `1.800³`
 No **Modo Tiragem**, não existe "entrar em blocos": a simulação opera diretamente sobre o **Supercubo gigantesco `1.800 × 1.800 × 1.800`** composto por todos os **5,832 bilhões de cubos indivisíveis**:
-* **Núcleo Gravitacional Central (`0, 0, 0`):** exerce atração contínua com **força gravitacional `G = 100`**.
+* **Núcleo Gravitacional Central (`0, 0, 0`):** exerce atração contínua com **força gravitacional aleatória `G ∈ [50, 75]`** sorteada via CSPRNG a cada tiragem.
 * **Campo Gravitacional Multi-Foco (N-Corpos sem Ocupação Celular):**
-  * **Núcleo Central `(0,0,0)` (`G = 100`):** ponto de lançamento e gravidade principal.
+  * **Núcleo Central `(0,0,0)` (`G = 50..75` aleatório):** ponto de lançamento e gravidade central variável por tiragem.
   * **26 Focos Estáticos de B1 (`G = 35`):** localizados no centro geométrico de cada um dos 26 macro-blocos externos de `B1` (`{-600, 0, +600}³`), capturando e curvando nodos nos territórios externos sem ocupar nenhuma célula.
   * **3 Focos Errantes (`G = 10`):** percorrem padrões orbitais geométricos 3D sorteados aleatoriamente (*Lissajous*, *Torus Knot* ou *Espirógrafo 3D*) sem ocupar células, gerando perturbação dinâmica contínua.
 * **Dodecaedro de Lançamento (20 Vetores · CSPRNG):** todos os sorteios da tiragem (rotação 3D em `SO(3)` do dodecaedro, embaralhamento dos 20 vetores, forças iniciais únicas `[350, 920]` e órbitas dos 3 focos errantes) usam entropia criptográfica real (`crypto.getRandomValues`).
@@ -223,7 +223,7 @@ Organizado em **3 fatias horizontais exatas de `6 × 6 × 2 = 72` blocos**, espe
    - Para cada nodo conectado a `1..6` faces, o motor calcula o **Campo Relacional Composto** (papel estrutural *Isolada / Ponta / Ponte / Pivô / Cubo Fechado 6/6*, balanço líquido das forças recebidas e detecção de padrões axiais em faces opostas: *Compressão Axial*, *Cabo de Guerra*, *Eixo Sustentado* e *Eixo Transmutativo*).
 4. **Aplicação Web 3D Mobile-First & Enciclopédia (`dist/oraculo-3d.html` / `docs/index.html`):**
    - **Modo Explorar:** navegação fractal `B1 → B5`, filtros por andar/grupo, comparador de Clima-Raiz e pilha vertical com aspectos e operadores.
-   - **Modo Tiragem:** supercubo `1.800³`, física gravitacional (`G = 100`), dodecaedro de 20 vetores, lançamentos de `6` a `30` nodos (múltiplos de 3), trava automática nos 3 atos (`Passado +50%` → `Presente 0%` → `Futuro -50%/Órbita` → modo livre), **Campo das 6 Faces** por nodo, aba **Constelações** e aba **Síntese** com exportação Markdown.
+   - **Modo Tiragem:** supercubo `1.800³`, física multi-foco (`Núcleo G=50..75` aleatório + `26 B1 G=35` + `3 Errantes G=10`), dodecaedro de 20 vetores, lançamentos de `6` a `30` nodos (múltiplos de 3), trava automática nos 3 atos (`Passado +50%` → `Presente 0%` → `Futuro -50%/Órbita` → modo livre), **Campo das 6 Faces** por nodo, menu **👁 Camadas**, aba **Constelações** e aba **Síntese** com exportação Markdown.
    - **Dicionário & Guia em Tela Cheia:** catálogo completo das `557` células, laboratório de **Faces Herdadas**, laboratório interativo **Interações (`A × B`)** e manual integrado.
 
 ---

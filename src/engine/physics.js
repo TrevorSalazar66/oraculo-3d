@@ -1,6 +1,6 @@
 // Motor Físico do Modo Tiragem — Supercubo 1.800 × 1.800 × 1.800 (Gravidade Multi-Foco N-Corpos)
 // Regras fundamentais:
-// 1) Núcleo Gravitacional central (0,0,0) com G = 100 (ponto de lançamento)
+// 1) Núcleo Gravitacional central (0,0,0) com G aleatório em [50, 75] a cada tiragem (ponto de lançamento)
 // 2) 26 Focos Gravitacionais Estáticos no centro de cada um dos outros 26 blocos de B1 com G = 35
 //    (não ocupam células — apenas exercem atração local em cada território)
 // 3) 3 Focos Gravitacionais Errantes com G = 10 movendo-se em padrões orbitais geométricos aleatórios
@@ -14,7 +14,9 @@
 import { resolveNormalizedPoint } from '../data/index.js';
 import { getSemanticProfile } from './semantics.js';
 
-export const CORE_GRAVITY = 100;
+export const CORE_GRAVITY_MIN = 50;
+export const CORE_GRAVITY_MAX = 75;
+export const CORE_GRAVITY = 62; // valor nominal médio; cada tiragem sorteia sim.gravity ∈ [50, 75]
 export const B1_FOCUS_GRAVITY = 35;
 export const WANDER_FOCUS_GRAVITY = 10;
 export const LAUNCH_FORCE_MIN = 350;
@@ -274,6 +276,11 @@ export const NODE_COUNT_OPTIONS = [6, 9, 12, 15, 18, 21, 24, 27, 30];
 export function createCastSimulation(count = 6) {
   const n = Math.max(3, Math.min(30, count));
 
+  // Sorteia a força gravitacional do Núcleo Central em [50, 75] via CSPRNG para esta tiragem
+  const coreGravity = Math.round(
+    CORE_GRAVITY_MIN + cryptoRandom() * (CORE_GRAVITY_MAX - CORE_GRAVITY_MIN)
+  );
+
   // Gira o dodecaedro regular em uma orientação 3D aleatória (SO(3) via CSPRNG) a cada tiragem
   const dodecaQuat = randomUnitQuaternion();
   const rotatedDodeca = DODECAHEDRON_VECTORS.map((v) => rotateVecByQuat(v, dodecaQuat));
@@ -379,7 +386,7 @@ export function createCastSimulation(count = 6) {
   });
 
   return {
-    gravity: CORE_GRAVITY,
+    gravity: coreGravity,
     b1Foci: B1_STATIC_FOCI,
     wanderingFoci,
     dodecaQuat,

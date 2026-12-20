@@ -196,7 +196,7 @@ function setAppMode(mode) {
     dom.modeToggleBtn.textContent = '⊞ Explorar';
     dom.modeToggleBtn.classList.remove('primary');
     dom.modeToggleBtn.classList.add('active');
-    dom.brandBadge.textContent = '1.800³ · Multi-G';
+    dom.brandBadge.textContent = state.castSim ? `1.800³ · G=${state.castSim.gravity}` : '1.800³ · Multi-G';
 
     if (!state.castSim) {
       launchNewCast();
@@ -326,6 +326,7 @@ function launchNewCast() {
   scene3d.setConstellationMode('past');
   scene3d.startCastSimulation(sim);
   state.lastConstellationGraph = scene3d.lastConstellationGraph;
+  dom.brandBadge.textContent = `1.800³ · G=${sim.gravity}`;
 
   renderCastCountBar();
   renderCastLayersDrawer();

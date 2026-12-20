@@ -1,6 +1,6 @@
 // Camada de UI do Modo Tiragem (telemetria ao vivo, 3 marcos temporais e constelações emergentes)
 
-import { CORE_GRAVITY, NODE_COUNT_OPTIONS } from '../engine/physics.js';
+import { NODE_COUNT_OPTIONS } from '../engine/physics.js';
 import { buildEmergingConstellations, computeNodeReach } from '../engine/constellation.js';
 import { interpretConstellation, interpretPath } from '../engine/interpreter.js';
 import { FACE_META, FACE_ORDER, evaluateTemporalArc } from '../engine/interactions.js';
@@ -353,7 +353,7 @@ export function renderCastNodeTab(ctx) {
         <div class="tel-v" id="live-speed">${Math.round(node.currentSpeed)} u/s</div>
       </div>
       <div class="tel-box">
-        <div class="tel-k">Dist. (G=${CORE_GRAVITY})</div>
+        <div class="tel-k">Dist. (Núcleo G=${sim.gravity})</div>
         <div class="tel-v" id="live-radius">${Math.round(node.currentRadius)} / 900</div>
       </div>
       <div class="tel-box">
@@ -639,7 +639,7 @@ function buildReadingExportText(sim, question, sPast, sPres, sFut) {
   const lines = [];
   lines.push('# Oráculo Procedural 3D — Registro de Leitura');
   if (question && question.trim()) lines.push(`**Intenção / Pergunta:** ${question.trim()}`);
-  lines.push(`**Nodos lançados:** ${sim.nodes.length} · **Supercubo:** 1.800³ (G=${CORE_GRAVITY})`);
+  lines.push(`**Nodos lançados:** ${sim.nodes.length} · **Supercubo:** 1.800³ (Núcleo G=${sim.gravity} · B1 G=35 · Errantes G=10)`);
   lines.push('');
 
   const sections = [
