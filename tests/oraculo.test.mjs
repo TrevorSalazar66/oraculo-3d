@@ -589,4 +589,26 @@ test('Caminho completo B2→B4 altera o significado real mesmo com mesmo B1 e me
   assert.ok(depthA.esoterica.includes(pathA[1].name) && depthA.esoterica.includes(pathA[2].name));
   assert.ok(depthA.psicologica.includes(pathA[1].name) && depthA.psicologica.includes(pathA[2].name));
   assert.ok(depthA.filosofica.includes(pathA[1].name) && depthA.filosofica.includes(pathA[2].name));
+
+  // Regressão: Constelação Equilibrada (0▲ · 0■ · 2⚖ · 0◈) NUNCA pode cair em "Potencialização (0▲)"
+  const eqItems = [
+    { index: 0, pos: { x: 100, y: 0, z: 0 }, resolved: resolveNormalizedPoint(0.2, 0.5, 0.5) },
+    { index: 1, pos: { x: 150, y: 0, z: 0 }, resolved: resolveNormalizedPoint(0.8, 0.5, 0.5) },
+  ];
+  const eqConst = {
+    id: 8,
+    nodes: [0, 1],
+    edges: [],
+    dominantElement: 'Água',
+    dominantTria: 'Mercúrio',
+    dynamics: {
+      opCounts: { potencializa: 0, restringe: 0, equilibra: 2, modifica: 0 },
+      saturatedEdges: 0,
+      hubNodeIndex: 0,
+      regimeLabel: 'Rede Equilibrada / Harmônica',
+    },
+  };
+  const eqDepth = buildConstellationDepthReading(eqConst, eqItems, { nodeFields: [null, null] });
+  assert.ok(eqDepth.pratica.includes('Equilíbrio (2⚖)'), `Esperava Equilíbrio (2⚖), obtido: ${eqDepth.pratica}`);
+  assert.ok(!eqDepth.pratica.includes('0▲'), `Não pode cair em 0▲: ${eqDepth.pratica}`);
 });

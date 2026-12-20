@@ -658,14 +658,24 @@ export function buildConstellationDepthReading(constellation, items, graph) {
     ? `Geometria angular interna: ${edgeAspectNotes.slice(0, 4).join('; ')}${extraEdges > 0 ? ` (+${extraEdges} ${extraEdges === 1 ? 'elo' : 'elos'})` : ''}.`
     : '';
 
+  const opRanked = Object.entries(ops).sort((a, b) => b[1] - a[1]);
+  const [domOpKey, domOpCount] = opRanked[0];
+  const [secondOpKey, secondOpCount] = opRanked[1];
+  const isMixedTie = domOpCount > 0 && domOpCount === secondOpCount;
+
   let opPractical = '';
-  if (ops.restringe > ops.potencializa && ops.restringe >= ops.equilibra) {
+  if (domOpCount === 0) {
+    opPractical = `Sem operadores direcionais ativos entre os membros; observe ${hubMember.b5.name} (${hubMember.essence}) como referência central do agrupamento.`;
+  } else if (isMixedTie) {
+    const symMap = { potencializa: '▲ Potencialização', restringe: '■ Restrição', equilibra: '⚖ Equilíbrio', modifica: '◈ Modificação' };
+    opPractical = `Em dialética mista (${domOpCount} ${symMap[domOpKey]} em empate com ${secondOpCount} ${symMap[secondOpKey]}), ${hubMember.b5.name} (${hubMember.essence}) atua como mediador entre forças simultâneas — avance calibrando ambos os vetores.`;
+  } else if (domOpKey === 'restringe') {
     opPractical = `Com predomínio de Restrição (${ops.restringe}■), o bloqueio concreto recai sobre ${hubMember.b5.name} (${hubMember.essence}): negocie limites e resolva este atrito antes de expandir.`;
-  } else if (ops.potencializa >= ops.restringe && ops.potencializa >= ops.modifica) {
+  } else if (domOpKey === 'potencializa') {
     opPractical = dyn?.saturatedEdges > 0
       ? `Há Potencialização com Saturação (${ops.potencializa}▲, ${dyn.saturatedEdges}▲!) em torno de ${hubMember.b5.name}: alto rendimento prático, mas exige freio consciente para que "${hubMember.essence}" não transborde em excesso.`
       : `A sinergia de Potencialização (${ops.potencializa}▲) favorece agir em bloco usando ${hubMember.b5.name} (${hubMember.essence}) como alavanca principal.`;
-  } else if (ops.modifica >= ops.equilibra) {
+  } else if (domOpKey === 'modifica') {
     opPractical = `O predomínio de Modificação (${ops.modifica}◈) mostra transmutação real: a entrada de ${hubMember.b5.name} sob o motor de ${hubMember.b2.name} reorganiza o método dos demais nodos.`;
   } else {
     opPractical = `O predomínio de Equilíbrio (${ops.equilibra}⚖) sustenta um circuito estável onde ${hubMember.b5.name} (${hubMember.essence}) compensa os extremos dos vizinhos.`;
