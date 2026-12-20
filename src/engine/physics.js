@@ -2,7 +2,7 @@
 // Regras fundamentais:
 // 1) Núcleo Gravitacional central (0,0,0) com força gravitacional G = 100
 // 2) Dodecaedro regular invisível dentro do núcleo com 20 vetores unitários de disparo
-// 3) Força inicial aleatória e única por nodo em [200, 750], vetor único por nodo
+// 3) Força inicial aleatória e única por nodo em [420, 900], vetor único por nodo (dodecaedro rotacionado em SO(3))
 // 4) Cada bloco indivisível possui densidade própria (do caminho B1→B5) + empurrão mínimo para 1 das 6 faces
 // 5) Cada nodo é um ponto mínimo menor que um bloco; cada bloco abriga no máximo 1 nodo simultaneamente
 // 6) 3 Marcos Temporais de Leitura baseados na força projetada no vetor original de lançamento:
@@ -14,8 +14,8 @@ import { resolveNormalizedPoint } from '../data/index.js';
 import { getSemanticProfile } from './semantics.js';
 
 export const CORE_GRAVITY = 100;
-export const LAUNCH_FORCE_MIN = 200;
-export const LAUNCH_FORCE_MAX = 750;
+export const LAUNCH_FORCE_MIN = 420;
+export const LAUNCH_FORCE_MAX = 900;
 export const HALF_SPAN = 900; // [-900, +900]³ => 1.800 células por aresta
 
 const PHI = (1 + Math.sqrt(5)) / 2;
@@ -34,9 +34,37 @@ export const DODECAHEDRON_VECTORS = RAW_DODECAHEDRON.map(([x, y, z], idx) => {
   return { id: idx + 1, x: x / len, y: y / len, z: z / len };
 });
 
+// Rotação uniforme aleatória em SO(3) (Shoemake) para que o dodecaedro regular
+// gire livremente a cada tiragem, mantendo os 20 vetores perfeitamente simétricos entre si.
+function randomUnitQuaternion() {
+  const u1 = Math.random();
+  const u2 = Math.random() * Math.PI * 2;
+  const u3 = Math.random() * Math.PI * 2;
+  const s1 = Math.sqrt(1 - u1);
+  const s2 = Math.sqrt(u1);
+  return {
+    x: s1 * Math.sin(u2),
+    y: s1 * Math.cos(u2),
+    z: s2 * Math.sin(u3),
+    w: s2 * Math.cos(u3),
+  };
+}
+
+function rotateVecByQuat(v, q) {
+  const tx = 2 * (q.y * v.z - q.z * v.y);
+  const ty = 2 * (q.z * v.x - q.x * v.z);
+  const tz = 2 * (q.x * v.y - q.y * v.x);
+  return {
+    id: v.id,
+    x: v.x + q.w * tx + (q.y * tz - q.z * ty),
+    y: v.y + q.w * ty + (q.z * tx - q.x * tz),
+    z: v.z + q.w * tz + (q.x * ty - q.y * tx),
+  };
+}
+
 export const CELL_FACES = [
   { id: '+X', label: 'Face +X (Ar / Leste)', x: 1, y: 0, z: 0 },
-  { id: '-X', label: 'Face -X (Fogo·Terra / Oeste)', x: -1, y: 0, z: 0 },
+  { id: '-X', label: 'Face -X (Terra·Forja / Oeste)', x: -1, y: 0, z: 0 },
   { id: '+Y', label: 'Face +Y (Enxofre / Topo)', x: 0, y: 1, z: 0 },
   { id: '-Y', label: 'Face -Y (Sal / Base)', x: 0, y: -1, z: 0 },
   { id: '+Z', label: 'Face +Z (Água / Sul)', x: 0, y: 0, z: 1 },
@@ -52,10 +80,33 @@ const DOMAIN_DENSITY = {
   fluxo: 0.04, lucidez: 0.05, ruptura: 0.06, impulso: 0.07, abundancia: 0.08,
   misterio: 0.10, vinculo: 0.11, transmutacao: 0.12, soberania: 0.13, estrutura: 0.16,
 };
-const DOMAIN_FACE_INDEX = {
-  impulso: 2, soberania: 2, estrutura: 3, misterio: 3, lucidez: 0,
-  fluxo: 4, vinculo: 4, ruptura: 5, transmutacao: 1, abundancia: 0,
-};
+
+// Mapeamento semântico equilibrado das 6 faces do bloco indivisível (sem viés de eixo)
+// 0:+X (Ar), 1:-X (Terra/Forja), 2:+Y (Enxofre/Topo), 3:-Y (Sal/Base), 4:+Z (Água), 5:-Z (Fogo)
+function resolveSemanticFaceIndex(p5, p4, cell5, micro) {
+  // Elemento nativo do signo celular define a face primária
+  if (p5.element === 'fogo' || p5.element === 'fogo-ar') {
+    return p5.tria === 'enxofre' && (p5.domain === 'soberania' || p5.domain === 'abundancia') ? 2 : 5; // -Z (Fogo) ou +Y
+  }
+  if (p5.element === 'ar' || p5.element === 'ar-agua') {
+    return p5.domain === 'misterio' ? 4 : 0; // +X (Ar) ou +Z
+  }
+  if (p5.element === 'agua') {
+    return p5.tria === 'sal' && p5.domain === 'estrutura' ? 3 : 4; // +Z (Água) ou -Y
+  }
+  if (p5.element === 'terra' || p5.element === 'fogo-terra' || p5.element === 'terra-agua') {
+    return p5.tria === 'sal' && (p5.domain === 'estrutura' || p5.domain === 'misterio') ? 3 : 1; // -X (Terra/Forja) ou -Y (Sal)
+  }
+
+  // Fallback para Éter ou modulação pela Tria Prima + camada B4
+  if (p5.tria === 'enxofre') return 2;
+  if (p5.tria === 'sal') return 3;
+  if (p4.element === 'fogo') return 5;
+  if (p4.element === 'terra') return 1;
+  if (p4.element === 'ar') return 0;
+  if (p4.element === 'agua') return 4;
+  return Math.floor(micro * 6) % 6;
+}
 
 function cellMicroHash(gx, gy, gz) {
   let h = (gx * 73856093) ^ (gy * 19349663) ^ (gz * 83492791);
@@ -90,18 +141,23 @@ export function sampleCellPhysics(x, y, z) {
 
   const density = Math.max(0.22, Math.min(1.45, d1 + d2 + d3 + d4 + d5 + uniqueOffset));
 
-  let faceIdx = DOMAIN_FACE_INDEX[p5.domain];
-  if (faceIdx === undefined) faceIdx = Math.floor(micro * 6);
-  if (layers[4].cell.category === '72 Goetia' && p5.domain === 'vinculo') faceIdx = 3;
-  if (layers[4].cell.category === '72 Anjos' && p5.domain === 'estrutura') faceIdx = 2;
-  if (micro > 0.72) {
-    const altIdx = DOMAIN_FACE_INDEX[p4.domain];
-    if (altIdx !== undefined) faceIdx = altIdx;
+  let faceIdx = resolveSemanticFaceIndex(p5, p4, layers[4].cell, micro);
+  // Modulação sutil por Tria Prima de B5 / B4 para preservar equilíbrio orgânico das 6 faces
+  if (micro > 0.68) {
+    if (p5.tria === 'enxofre') faceIdx = 2; // +Y Topo (Enxofre)
+    else if (p5.tria === 'sal') faceIdx = 3; // -Y Base (Sal)
+    else faceIdx = resolveSemanticFaceIndex(p4, p5, layers[3].cell, micro);
+  } else if (micro < 0.22 && (faceIdx === 2 || faceIdx === 3)) {
+    // Equilibra vertical vs horizontal conforme elemento de B4
+    if (p4.element.includes('fogo')) faceIdx = 5;
+    else if (p4.element.includes('terra')) faceIdx = 1;
+    else if (p4.element.includes('ar')) faceIdx = 0;
+    else if (p4.element.includes('agua')) faceIdx = 4;
   }
 
   const face = CELL_FACES[faceIdx];
-  // Empurrão mínimo do mínimo baseado no significado celular do bloco indivisível
-  const nudgeForce = 0.14 + (layers[4].intensity / 100) * 0.11 + micro * 0.07;
+  // Empurrão mínimo do mínimo baseado no significado celular do bloco indivisível (0.05..0.15)
+  const nudgeForce = 0.05 + (layers[4].intensity / 100) * 0.06 + micro * 0.04;
 
   return {
     resolved,
@@ -117,9 +173,13 @@ export const NODE_COUNT_OPTIONS = [6, 9, 12, 15, 18, 21, 24, 27, 30];
 export function createCastSimulation(count = 6) {
   const n = Math.max(3, Math.min(30, count));
 
-  // Embaralha os 20 vetores do dodecaedro (até 20: 100% únicos; 21..30: 2ª onda defasada com forças distintas)
+  // Gira o dodecaedro regular em uma orientação 3D aleatória a cada tiragem
+  const dodecaQuat = randomUnitQuaternion();
+  const rotatedDodeca = DODECAHEDRON_VECTORS.map((v) => rotateVecByQuat(v, dodecaQuat));
+
+  // Embaralha os 20 vetores do dodecaedro rotacionado (até 20: 100% únicos; 21..30: 2ª onda defasada)
   const shuffleVecs = () => {
-    const arr = [...DODECAHEDRON_VECTORS];
+    const arr = [...rotatedDodeca];
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [arr[i], arr[j]] = [arr[j], arr[i]];
@@ -134,7 +194,7 @@ export function createCastSimulation(count = 6) {
     chosenVecs.push(i < 20 ? wave1[i] : wave2[i - 20]);
   }
 
-  // Forças iniciais distintas em [200, 750] (e se um vetor repetir na 2ª onda, garante ΔF₀ >= 80)
+  // Forças iniciais distintas em [420, 900] (e se um vetor repetir na 2ª onda, garante ΔF₀ >= 85)
   const usedForces = new Set();
   const vecForceMap = new Map();
   const forces = [];
@@ -218,6 +278,8 @@ export function createCastSimulation(count = 6) {
 
   return {
     gravity: CORE_GRAVITY,
+    dodecaQuat,
+    dodecaVectors: rotatedDodeca,
     time: 0,
     paused: false,
     stage: 'to_past', // 'to_past' | 'at_past' | 'to_present' | 'at_present' | 'to_future' | 'at_future' | 'free'
@@ -247,11 +309,14 @@ export function advanceCastStage(sim) {
   return sim.stage;
 }
 
-// Constantes calibradas para [-900, +900]³ com G = 100 e F₀ ∈ [200, 750]
-const GRAV_COUPLING = 225000;
-const SOFTENING_SQ = 285 * 285;
-const DENSITY_DRAG = 0.30;
-const NUDGE_GAIN = 260.0;
+// Constantes calibradas para [-900, +900]³ com G = 100 e F₀ ∈ [420, 900]
+// - Empurrão celular (NUDGE_GAIN = 58) produz ~2.9..8.7 u/s²: genuinamente mínimo frente à gravidade!
+// - Gravidade + arrasto moderado permitem que nodos atravessem todos os 27 setores de B1
+//   e gerem organicamente tanto Retorno (-50% F₀) quanto Órbita Estável (Loop).
+const GRAV_COUPLING = 285000;
+const SOFTENING_SQ = 240 * 240;
+const DENSITY_DRAG = 0.21;
+const NUDGE_GAIN = 58.0;
 const BOUNDARY_LIMIT = 885;
 const ORBIT_DAMPING = 0.08;
 
@@ -428,29 +493,30 @@ export function stepCastSimulation(sim, rawDt) {
           forceRatio: ratio,
         };
 
-        // Momento tangencial orgânico derivado do empurrão celular acumulado:
-        // Se F₀ for baixo/médio e pouco desviado, pode cair forte rumo a -50%;
-        // se desviou o suficiente pelas faces celulares, entra em deriva curva e órbita!
+        // Quando o nodo alcança o apogeu (0% F₀), o desvio lateral acumulado pelas faces celulares
+        // decide organicamente se ele vai cair forte em Retorno (-50% F₀) ou curvar em Órbita Estável:
+        // apenas nodos mais externos cuja face celular aponta transversalmente recebem leve deriva orbital.
         const ux = node.pos.x / (newR || 1);
         const uy = node.pos.y / (newR || 1);
         const uz = node.pos.z / (newR || 1);
-        const vRad = node.vel.x * ux + node.vel.y * uy + node.vel.z * uz;
-        const tx = node.vel.x - vRad * ux;
-        const ty = node.vel.y - vRad * uy;
-        const tz = node.vel.z - vRad * uz;
-        const tMag = Math.hypot(tx, ty, tz);
-
-        // Nodos que viajaram longe acumulam maior desvio tangencial celular -> órbita estável;
-        // nodos mais internos / pouco desviados podem cair direto sob G=100 atingindo -50% F₀!
-        if (newR > 420 && tMag < 120) {
+        const faceDotRad = Math.abs(
+          node.currentFace.x * ux + node.currentFace.y * uy + node.currentFace.z * uz
+        );
+        // Se a face celular é fortemente lateral e o nodo alcançou a camada externa,
+        // a deriva tangencial curva-o em Órbita Estável; caso contrário, cai sob G=100 rumo a -50% F₀!
+        if (newR > 760 && faceDotRad < 0.50) {
           let cx = uy * node.currentFace.z - uz * node.currentFace.y;
           let cy = uz * node.currentFace.x - ux * node.currentFace.z;
           let cz = ux * node.currentFace.y - uy * node.currentFace.x;
           const cLen = Math.hypot(cx, cy, cz) || 1;
-          const nudgeLift = Math.min(130, (newR - 360) * 0.24);
-          node.vel.x += (cx / cLen) * nudgeLift;
-          node.vel.y += (cy / cLen) * nudgeLift;
-          node.vel.z += (cz / cLen) * nudgeLift;
+          const newRSq = newR * newR;
+          const vCircLocal = Math.sqrt(
+            Math.max(40, (sim.gravity * GRAV_COUPLING * newRSq) / Math.pow(newRSq + SOFTENING_SQ, 1.5))
+          );
+          const orbitalBoost = vCircLocal * (0.72 + (1 - faceDotRad) * 0.25);
+          node.vel.x += (cx / cLen) * orbitalBoost;
+          node.vel.y += (cy / cLen) * orbitalBoost;
+          node.vel.z += (cz / cLen) * orbitalBoost;
         }
       }
 
@@ -471,23 +537,33 @@ export function stepCastSimulation(sim, rawDt) {
             trigger: 'neg50',
             triggerLabel: 'Retorno -50% F₀',
           };
-          // Após atingir -50%, permite entrar em órbita suave para continuar visível no espaço 3D
+          // Após atingir -50%, entra em órbita suave para permanecer legível no espaço 3D
           node.orbitLocked = true;
         } else {
-          // Monitora estabilidade orbital (variação radial padronizada / loop previsível)
-          if (sincePresent > 1.2) {
-            node.radiusHistory.push(newR);
-            if (node.radiusHistory.length > 45) node.radiusHistory.shift();
+          // Monitora estabilidade orbital real (momento tangencial > queda radial + raio estável)
+          const ux = node.pos.x / (newR || 1);
+          const uy = node.pos.y / (newR || 1);
+          const uz = node.pos.z / (newR || 1);
+          const vRad = node.vel.x * ux + node.vel.y * uy + node.vel.z * uz;
+          const vTang = Math.hypot(
+            node.vel.x - vRad * ux,
+            node.vel.y - vRad * uy,
+            node.vel.z - vRad * uz
+          );
 
-            if (node.radiusHistory.length >= 36) {
+          if (sincePresent > 1.1) {
+            node.radiusHistory.push(newR);
+            if (node.radiusHistory.length > 42) node.radiusHistory.shift();
+
+            if (node.radiusHistory.length >= 30) {
               let minR = Infinity, maxR = -Infinity;
               for (const rv of node.radiusHistory) {
                 if (rv < minR) minR = rv;
                 if (rv > maxR) maxR = rv;
               }
               const relSpread = (maxR - minR) / Math.max(120, newR);
-              // Se a variação radial se estabilizou em padrão previsível ou passou tempo suficiente em deriva estável
-              if (relSpread < 0.22 || sincePresent >= 3.4) {
+              const isTrulyOrbiting = vTang > Math.abs(vRad) * 1.15 && relSpread < 0.24;
+              if (isTrulyOrbiting || sincePresent >= 7.5) {
                 node.orbitLocked = true;
                 node.orbitStableSeconds += dt;
               }

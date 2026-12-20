@@ -41,7 +41,7 @@ function renderTiragemSection() {
   return `
     <div class="guide-card">
       <h3>Como Funciona o Modo Tiragem</h3>
-      <p>Na Tiragem, o app simula física real dentro do <strong>Supercubo 1.800³</strong>: um Núcleo Gravitacional central (<code>G = 100</code>) dispara nodos neutros pelos <strong>20 vetores de um dodecaedro</strong> com forças iniciais únicas entre <code>200</code> e <code>750</code>.</p>
+      <p>Na Tiragem, o app simula física real dentro do <strong>Supercubo 1.800³</strong>: um Núcleo Gravitacional central (<code>G = 100</code>) gira livremente um <strong>dodecaedro regular de 20 vetores</strong> a cada lançamento e dispara nodos neutros com forças iniciais únicas entre <code>420</code> e <code>900</code>.</p>
       <p>Cada célula indivisível tem sua própria <strong>densidade</strong> (que desacelera o nodo) e um <strong>empurrão mínimo</strong> para uma das 6 faces (que cria curvas e órbitas orgânicas). Cada bloco abriga no máximo <strong>1 nodo por vez</strong>.</p>
     </div>
 

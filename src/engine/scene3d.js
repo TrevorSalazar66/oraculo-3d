@@ -611,6 +611,13 @@ export class OracleScene3D {
     this.castSim = sim;
     this.selectedCastNodeIdx = 0;
 
+    // Alinha o dodecaedro visual e seus 20 vetores à rotação 3D sorteada nesta tiragem
+    if (sim.dodecaQuat) {
+      const { x, y, z, w } = sim.dodecaQuat;
+      if (this.castDodecaMesh) this.castDodecaMesh.quaternion.set(x, y, z, w);
+      if (this.castVectorsGroup) this.castVectorsGroup.quaternion.set(x, y, z, w);
+    }
+
     // Nodo é um ponto mínimo (r=0.055), visivelmente menor que o bloco indivisível ao redor (0.24)
     const orbGeo = new THREE.SphereGeometry(0.055, 14, 14);
     const haloGeo = new THREE.SphereGeometry(0.115, 12, 12);

@@ -19,6 +19,7 @@ import {
   LAUNCH_FORCE_MIN,
   advanceCastStage,
   createCastSimulation,
+  sampleCellPhysics,
   stepCastSimulation,
 } from '../src/engine/physics.js';
 import { buildEmergingConstellations } from '../src/engine/constellation.js';
@@ -119,6 +120,25 @@ test('Motor de Aspectos Angulares 3D: ângulos exatos e polaridade distinta por 
 test('Motor físico: trava nos 3 marcos (Passado, Presente, Futuro) e prossegue indefinidamente depois', () => {
   assert.equal(DODECAHEDRON_VECTORS.length, 20);
   const sim = createCastSimulation(30);
+  const sim2 = createCastSimulation(6);
+  assert.ok(sim.dodecaQuat && sim2.dodecaQuat);
+  assert.ok(
+    Math.abs(sim.dodecaQuat.x - sim2.dodecaQuat.x) > 1e-6 ||
+      Math.abs(sim.dodecaQuat.y - sim2.dodecaQuat.y) > 1e-6,
+    'Cada tiragem deve sortear uma rotação 3D distinta para o dodecaedro'
+  );
+  // Verifica que o empuxo celular mínimo está presente e todas as 6 faces ocorrem de forma equilibrada
+  const faceHits = new Set();
+  for (let i = 0; i < 300; i++) {
+    const s = sampleCellPhysics(
+      ((i * 197) % 1600) - 800,
+      ((i * 389) % 1600) - 800,
+      ((i * 613) % 1600) - 800
+    );
+    assert.ok(s.nudgeForce >= 0.05 && s.nudgeForce <= 0.16);
+    faceHits.add(s.face.id);
+  }
+  assert.equal(faceHits.size, 6, 'Todas as 6 faces (±X, ±Y, ±Z) devem ocorrer no empuxo celular');
   assert.equal(sim.nodes.length, 30);
   assert.equal(sim.stage, 'to_past');
   assert.equal(sim.stagePaused, false);
