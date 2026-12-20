@@ -7,7 +7,8 @@ import { ASPECT_DEFS, classifyAngleAspect } from '../engine/aspects.js';
 import { getSemanticProfile } from '../engine/semantics.js';
 import { interpretPath } from '../engine/interpreter.js';
 import { FACE_META, INTERACTION_OPS, evaluatePairInteraction } from '../engine/interactions.js';
-import { escapeHtml } from './utils.js';
+import { buildCellDepthReading, buildExternalReferences } from '../engine/depth.js';
+import { escapeHtml, renderExternalRefsHtml, renderFourDimensionsHtml } from './utils.js';
 
 const INTERACTION_PRESETS = [
   { label: 'Saturno × Marte', a: 'b2_1_2_2', b: 'b2_1_1_1', angle: 'quadratura' },
@@ -127,6 +128,8 @@ function renderIsolatedTab(dictState) {
   const { cell: selCell, levelIndex: selLvl } = findCellWithLevel(dictState.selectedCellId);
   const selBlock = BLOCKS[selLvl];
   const prof = getSemanticProfile(selCell, selLvl + 1);
+  const pureDepth = buildCellDepthReading(selCell, selLvl + 1, null);
+  const extLinks = buildExternalReferences(selCell, selLvl + 1);
 
   const listHtml =
     items.length === 0
@@ -179,6 +182,9 @@ function renderIsolatedTab(dictState) {
         <div class="poss-item tension"><span class="poss-label">Expressão Pura sob Saturação / Detrimento</span>${escapeHtml(prof.tension)}</div>
         <div class="poss-item action"><span class="poss-label">Pergunta-Chave da Célula</span>${escapeHtml(prof.question)}</div>
       </div>
+
+      ${renderFourDimensionsHtml(pureDepth, `Estudo Aprofundado do Signo Puro · ${selCell.name}`, true)}
+      ${renderExternalRefsHtml(extLinks, selCell.name)}
     </div>
 
     <div class="guide-card">
@@ -201,6 +207,8 @@ function renderInheritedFacesTab(dictState) {
   const interp = interpretPath(chain, null, vecs);
   const chem = interp.chemistry;
   const ang = interp.angularPolarity;
+  const faceDepth = buildCellDepthReading(selCell, selLvl + 1, interp);
+  const extLinks = buildExternalReferences(selCell, selLvl + 1);
 
   const rootOptions = BLOCKS[0].cells
     .map(c => `<option value="${c.id}" ${c.id === rootCell.id ? 'selected' : ''}>B1: ${escapeHtml(c.name)}</option>`)
@@ -301,6 +309,8 @@ function renderInheritedFacesTab(dictState) {
           <div class="poss-item tension"><span class="poss-label">Em Detrimento / Sombra</span>${escapeHtml(interp.possibilities.tension)}</div>
           <div class="poss-item action"><span class="poss-label">Chave Prática</span>${escapeHtml(interp.possibilities.action)}</div>
         </div>
+        ${renderFourDimensionsHtml(faceDepth, `Leitura Profunda desta Face Herdada · ${selCell.name}`, true)}
+        ${renderExternalRefsHtml(extLinks, selCell.name)}
       </div>
     </div>
 

@@ -1902,3 +1902,185 @@ input[type="range"].slider::-webkit-slider-thumb {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+
+/* ===== LEITURA PROFUNDA (4 DIMENSÕES) & REFERÊNCIAS EXTERNAS ===== */
+.depth-block {
+  margin-top: 8px;
+  margin-bottom: 10px;
+  background: rgba(15, 23, 42, 0.58);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.depth-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  background: rgba(30, 41, 59, 0.65);
+  user-select: none;
+}
+
+.depth-summary::-webkit-details-marker {
+  display: none;
+}
+
+.depth-summary::after {
+  content: '▾';
+  font-size: 11px;
+  color: #94a3b8;
+  transition: transform 0.15s ease;
+}
+
+.depth-block:not([open]) .depth-summary::after {
+  transform: rotate(-90deg);
+}
+
+.depth-hint {
+  margin-left: auto;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+.depth-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 7px;
+  padding: 9px 10px 10px;
+}
+
+.depth-item {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-left: 3px solid #64748b;
+}
+
+.depth-item p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #e2e8f0;
+}
+
+.depth-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.depth-pratica {
+  border-left-color: #22c55e;
+}
+.depth-pratica .depth-label {
+  color: #4ade80;
+}
+
+.depth-esoterica {
+  border-left-color: #c084fc;
+}
+.depth-esoterica .depth-label {
+  color: #d8b4fe;
+}
+
+.depth-psicologica {
+  border-left-color: #38bdf8;
+}
+.depth-psicologica .depth-label {
+  color: #7dd3fc;
+}
+
+.depth-filosofica {
+  border-left-color: #f59e0b;
+}
+.depth-filosofica .depth-label {
+  color: #fbbf24;
+}
+
+.ext-refs-box {
+  margin-top: 9px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px dashed rgba(148, 163, 184, 0.28);
+}
+
+.ext-refs-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 7px;
+}
+
+.ext-refs-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.ext-refs-sub {
+  font-size: 9.5px;
+  color: #94a3b8;
+}
+
+.ext-refs-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ext-ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-decoration: none;
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.ext-ref-chip:hover {
+  background: rgba(56, 189, 248, 0.25);
+}
+
+.ext-ref-chip:active {
+  transform: scale(0.97);
+}
+
+.ext-ref-chip.ext-ms {
+  color: #f5d0fe;
+  background: rgba(192, 132, 252, 0.14);
+  border-color: rgba(192, 132, 252, 0.38);
+}
+
+.ext-ref-chip.ext-hermetic,
+.ext-ref-chip.ext-history,
+.ext-ref-chip.ext-phil {
+  color: #fef3c7;
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+@media (max-width: 480px) {
+  .depth-hint {
+    display: none;
+  }
+}

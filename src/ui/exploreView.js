@@ -8,7 +8,8 @@ import {
   searchAllCatalog,
 } from '../data/index.js';
 import { INSTANCE_COUNTS, interpretPath } from '../engine/interpreter.js';
-import { escapeHtml } from './utils.js';
+import { buildCellDepthReading, buildExternalReferences } from '../engine/depth.js';
+import { escapeHtml, renderExternalRefsHtml, renderFourDimensionsHtml } from './utils.js';
 
 function computePartialGlobalCoord(chain) {
   let u = 0.5;
@@ -132,6 +133,8 @@ export function renderBlocoTab(ctx) {
   const pure = interp.pureSign;
   const chem = interp.chemistry;
   const ang = interp.angularPolarity;
+  const depthReading = buildCellDepthReading(cell, block.level, interp);
+  const extLinks = buildExternalReferences(cell, block.level);
 
   const provHtml = block.provisional
     ? `<div class="provisional-note"><strong>Camada em validação funcional:</strong> Bloco 4 (5³ = 125) combina Enoquiano (55) + Runas/Yggdrasil (34) + Baralho Cigano (36).</div>`
@@ -201,6 +204,7 @@ export function renderBlocoTab(ctx) {
         <span class="tag" style="padding:2px 7px;font-size:10px">${escapeHtml(pure.profile.elementLabel)} · ${escapeHtml(pure.profile.triaShort)}</span>
       </div>
       <p class="section-body">${escapeHtml(pure.description)}</p>
+      ${renderExternalRefsHtml(extLinks, pure.name)}
     </div>
 
     <div class="section-card">
@@ -213,6 +217,12 @@ export function renderBlocoTab(ctx) {
       <p class="section-body" style="color:#94a3b8;font-size:11.5px">${escapeHtml(chem.summary)}</p>
       ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
     </div>
+
+    ${renderFourDimensionsHtml(
+      depthReading,
+      state.levelIndex === 0 ? `Leitura Profunda · ${pure.name}` : `Leitura Profunda da Face Herdada · ${pure.name}`,
+      true
+    )}
 
     <div class="section-card">
       <div class="section-head">

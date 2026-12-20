@@ -39,6 +39,12 @@ import {
   evaluatePairInteraction,
   evaluateTemporalArc,
 } from '../src/engine/interactions.js';
+import {
+  buildCellDepthReading,
+  buildConstellationDepthReading,
+  buildExternalReferences,
+  buildSynthesisDepthReading,
+} from '../src/engine/depth.js';
 
 test('Catálogo completo: 5 camadas cúbicas perfeitas totalizando 557 entradas', () => {
   assert.equal(BLOCKS.length, 5);
@@ -362,4 +368,45 @@ test('Motor de Interações Relacionais: 4 operadores, assimetria A→B vs B→A
   for (let i = 0; i < 900 && !sim.stagePaused; i++) stepCastSimulation(sim, 1 / 30);
   const arc = evaluateTemporalArc(sim.nodes[0]);
   assert.ok(arc.pastToPresent && ['potencializa', 'restringe', 'equilibra', 'modifica'].includes(arc.pastToPresent.op));
+});
+
+test('Leitura Profunda (4 Dimensões) e Referências Abertas Externas para todas as 557 células', () => {
+  // 1) Todas as 557 células devem gerar links válidos (incluindo Wikipédia PT e Morte Súbita) e 4 dimensões
+  let checked = 0;
+  BLOCKS.forEach((block, i) => {
+    for (const cell of block.cells) {
+      const refs = buildExternalReferences(cell, i + 1);
+      assert.ok(refs.length >= 3, `Faltam referências externas em ${cell.id}`);
+      assert.ok(refs.some(r => r.url.startsWith('https://pt.wikipedia.org/')));
+      assert.ok(refs.some(r => r.url.startsWith('https://mortesubita.net/')));
+      const dPure = buildCellDepthReading(cell, i + 1, null);
+      assert.ok(dPure.pratica.length > 40 && dPure.esoterica.length > 40 && dPure.psicologica.length > 40 && dPure.filosofica.length > 40);
+      checked++;
+    }
+  });
+  assert.equal(checked, 557);
+
+  // 2) Leitura de Face Herdada diferencia-se da leitura pura
+  const astaroth = BLOCKS[4].cells.find(c => c.id === 'b5_goetia_29');
+  const chain = [getCellAt(0, 0, 2, 0), BLOCKS[1].cells[0], BLOCKS[2].cells[0], BLOCKS[3].cells[0], astaroth];
+  const interp = interpretPath(chain);
+  const dPure = buildCellDepthReading(astaroth, 5, null);
+  const dFace = buildCellDepthReading(astaroth, 5, interp);
+  assert.notEqual(dPure.pratica, dFace.pratica);
+  assert.notEqual(dPure.esoterica, dFace.esoterica);
+
+  // 3) Leitura profunda de Constelação e Síntese dos 3 Atos
+  const sim = createCastSimulation(18);
+  for (let i = 0; i < 900 && !sim.stagePaused; i++) stepCastSimulation(sim, 1 / 30);
+  const pastItems = sim.nodes.map(n => ({ index: n.index, pos: n.past.pos, resolved: n.past.resolved }));
+  const graph = buildEmergingConstellations(pastItems);
+  if (graph.constellations.length > 0) {
+    const cDepth = buildConstellationDepthReading(graph.constellations[0], pastItems, graph);
+    assert.ok(cDepth.pratica.length > 60 && cDepth.esoterica.length > 60 && cDepth.psicologica.length > 60 && cDepth.filosofica.length > 60);
+  }
+  const sPast = { readyCount: 18, total: 18, graph, overview: interpretConstellation(pastItems.map(x => x.resolved)), polLabel: 'Abertura / Mediação' };
+  const empty = { readyCount: 0, total: 18, graph: { constellations: [], edges: [], isolated: [] }, overview: null, polLabel: '—' };
+  const sDepth = buildSynthesisDepthReading(sim, 'Qual o foco deste mês?', sPast, empty, empty);
+  assert.ok(sDepth.pratica.includes('Qual o foco deste mês?'));
+  assert.ok(sDepth.esoterica.length > 60 && sDepth.psicologica.length > 60 && sDepth.filosofica.length > 60);
 });

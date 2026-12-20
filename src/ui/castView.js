@@ -4,7 +4,18 @@ import { NODE_COUNT_OPTIONS } from '../engine/physics.js';
 import { buildEmergingConstellations, computeNodeReach } from '../engine/constellation.js';
 import { interpretConstellation, interpretPath } from '../engine/interpreter.js';
 import { FACE_META, FACE_ORDER, evaluateTemporalArc } from '../engine/interactions.js';
-import { NODE_DOT_COLORS, escapeHtml } from './utils.js';
+import {
+  buildCellDepthReading,
+  buildConstellationDepthReading,
+  buildExternalReferences,
+  buildSynthesisDepthReading,
+} from '../engine/depth.js';
+import {
+  NODE_DOT_COLORS,
+  escapeHtml,
+  renderExternalRefsHtml,
+  renderFourDimensionsHtml,
+} from './utils.js';
 
 function getMilestoneForSlot(node, slot) {
   if (slot === 'past') return node.past;
@@ -55,6 +66,10 @@ function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
     })
     .join('');
 
+  const leafCell = res.layers[res.layers.length - 1].cell;
+  const depthReading = buildCellDepthReading(leafCell, res.layers.length, interp);
+  const extLinks = buildExternalReferences(leafCell, res.layers.length);
+
   return `
     <div class="section-card">
       <div class="section-head">
@@ -71,6 +86,7 @@ function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
         <span class="tag" style="padding:2px 7px;font-size:10px">${escapeHtml(pure.profile.elementLabel)} · ${escapeHtml(pure.profile.triaShort)}</span>
       </div>
       <p class="section-body"><strong>${escapeHtml(pure.name)}:</strong> ${escapeHtml(pure.description)}</p>
+      ${renderExternalRefsHtml(extLinks, pure.name)}
     </div>
 
     <div class="section-card">
@@ -83,6 +99,8 @@ function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
       <p class="section-body" style="color:#94a3b8;font-size:11.5px">${escapeHtml(chem.summary)}</p>
       ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
     </div>
+
+    ${renderFourDimensionsHtml(depthReading, `Leitura Aprofundada da Face Herdada · ${pure.name}`, true)}
 
     <div class="section-card">
       <div class="section-head"><span class="section-title">Possibilidades de Interpretação</span></div>
@@ -516,6 +534,7 @@ export function renderCastConstellationTab(ctx) {
             const memberResList = c.nodes.map(i => items[i].resolved);
             const cInterp = interpretConstellation(memberResList);
             const dyn = c.dynamics;
+            const cDepth = buildConstellationDepthReading(c, items, graph);
 
             return `<div class="const-group-card" style="border-left:3px solid ${c.color}">
               <div class="const-group-head">
@@ -529,6 +548,7 @@ export function renderCastConstellationTab(ctx) {
               <p class="section-body" style="font-size:11px;color:#94a3b8">${escapeHtml(cInterp.overview)}</p>
               <div class="member-chips">${membersHtml}</div>
               <div class="edge-list">${edgesHtml}</div>
+              ${renderFourDimensionsHtml(cDepth, `Interpretação Profunda · Constelação #${c.id}`, true)}
             </div>`;
           })
           .join('');
@@ -635,12 +655,21 @@ function summarizeMilestone(sim, slot) {
   return { readyCount: readyNodes.length, total: sim.nodes.length, graph, overview, avgPol, polLabel, items };
 }
 
-function buildReadingExportText(sim, question, sPast, sPres, sFut) {
+function buildReadingExportText(sim, question, sPast, sPres, sFut, synthDepth) {
   const lines = [];
   lines.push('# Oráculo Procedural 3D — Registro de Leitura');
   if (question && question.trim()) lines.push(`**Intenção / Pergunta:** ${question.trim()}`);
   lines.push(`**Nodos lançados:** ${sim.nodes.length} · **Supercubo:** 1.800³ (Núcleo G=${sim.gravity} · B1 G=35 · Errantes G=10)`);
   lines.push('');
+
+  if (synthDepth) {
+    lines.push('## Síntese Profunda em 4 Dimensões');
+    lines.push(`- **Prática:** ${synthDepth.pratica}`);
+    lines.push(`- **Esotérica & Alquímica:** ${synthDepth.esoterica}`);
+    lines.push(`- **Psicológica & Arquetípica:** ${synthDepth.psicologica}`);
+    lines.push(`- **Filosófica:** ${synthDepth.filosofica}`);
+    lines.push('');
+  }
 
   const sections = [
     ['PASSADO (+50% F₀ · Origem)', 'past', sPast],
@@ -703,6 +732,7 @@ export function renderCastSynthesisTab(ctx) {
   const sPast = summarizeMilestone(sim, 'past');
   const sPres = summarizeMilestone(sim, 'present');
   const sFut = summarizeMilestone(sim, 'future');
+  const synthDepth = buildSynthesisDepthReading(sim, state.castQuestion, sPast, sPres, sFut);
 
   const renderSlotCard = (title, badgeColor, data) => {
     if (data.readyCount === 0) {
@@ -749,6 +779,8 @@ export function renderCastSynthesisTab(ctx) {
       </button>
     </div>
 
+    ${renderFourDimensionsHtml(synthDepth, 'Síntese Oracular Expandida (Passado → Presente → Futuro)', true)}
+
     ${renderSlotCard('⏮ Passado (+50% F₀)', '#f59e0b', sPast)}
     ${renderSlotCard('⏺ Presente (0% F₀)', '#38bdf8', sPres)}
     ${renderSlotCard('⏭ Futuro (-50% / Órbita)', '#c084fc', sFut)}
@@ -764,7 +796,8 @@ export function renderCastSynthesisTab(ctx) {
   const copyBtn = document.getElementById('copy-reading-btn');
   if (copyBtn) {
     copyBtn.addEventListener('click', async () => {
-      const text = buildReadingExportText(sim, state.castQuestion, sPast, sPres, sFut);
+      const liveDepth = buildSynthesisDepthReading(sim, state.castQuestion, sPast, sPres, sFut);
+      const text = buildReadingExportText(sim, state.castQuestion, sPast, sPres, sFut, liveDepth);
       try {
         await navigator.clipboard.writeText(text);
         copyBtn.textContent = '✓ Leitura copiada para a área de transferência!';
