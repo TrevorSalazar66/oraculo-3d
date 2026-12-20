@@ -249,11 +249,13 @@ function isFeedingElement(actorEl, targetEl) {
   return null;
 }
 
-function shortEssence(desc = '', maxLen = 78) {
+function shortEssence(desc = '') {
   if (!desc) return '';
-  const clean = desc.replace(/\s+/g, ' ').trim();
-  const clause = clean.split(/[.;]/)[0].trim();
-  return clause.length <= maxLen ? clause : `${clause.slice(0, maxLen - 1).trim()}…`;
+  let clean = desc.replace(/\s+/g, ' ').trim();
+  clean = clean.replace(/^Entidade nº \d+ da Goetia \([^)]*\)\.\s*/i, '');
+  clean = clean.replace(/^[^.]+\(fatia [^)]*\)\.\s*/i, '');
+  clean = clean.replace(/^(?:Rei|Duque|Príncipe|Marquês|Presidente|Conde|Cavaleiro)(?:\/[A-Za-zÀ-ÿ]+)?\s*·\s*(?:(?:Leste|Oeste|Norte|Sul)\s*·\s*)?/i, '');
+  return clean.replace(/\.$/, '').trim();
 }
 
 function normalizeSignInput(input) {
@@ -610,16 +612,16 @@ export function computeNodeConstellationField(nodeIndex, items, edges) {
   const occupiedCount = incoming.length;
   const freeCount = Math.max(0, 6 - occupiedCount);
 
-  // Papel estrutural conforme ocupação das 6 faces
+  // Papel estrutural conforme ocupação das 6 faces (0/6 = Isolada, 1/6 = Ponta, 2/6 = Ponte, 3..5/6 = Pivô, 6/6 = Cubo Fechado)
   let role = 'Estrela Isolada (0/6 faces)';
   let roleShort = 'Isolada';
   if (occupiedCount === 1) {
     role = 'Ponta / Vetor Terminal (1/6 face)';
     roleShort = 'Ponta';
-  } else if (occupiedCount <= 3) {
-    role = `Ponte / Articulador (${occupiedCount}/6 faces)`;
+  } else if (occupiedCount === 2) {
+    role = 'Ponte / Articulador (2/6 faces)';
     roleShort = 'Ponte';
-  } else if (occupiedCount <= 5) {
+  } else if (occupiedCount >= 3 && occupiedCount <= 5) {
     role = `Pivô de Convergência (${occupiedCount}/6 faces)`;
     roleShort = 'Pivô';
   } else if (occupiedCount >= 6) {

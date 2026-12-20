@@ -120,6 +120,34 @@ function polarityKeyFromLabel(label = '') {
   return 'prova';
 }
 
+function lowerFirst(str = '') {
+  if (!str) return '';
+  return str.charAt(0).toLowerCase() + str.slice(1);
+}
+
+/**
+ * Extrai a essência simbólica real de uma descrição (removendo prefixos estruturais
+ * como "Entidade nº 44 da Goetia (fatia Sal...)." ou "Anjos (Yesod) (fatia Enxofre...).").
+ * Quando maxLen === 0, retorna a essência completa sem truncamento.
+ * Quando maxLen > 0, corta apenas em fronteira de palavra (nunca no meio de uma palavra).
+ */
+export function extractSymbolicEssence(desc = '', maxLen = 0) {
+  if (!desc) return '';
+  let clean = desc.replace(/\s+/g, ' ').trim();
+  // Remove prefixos técnicos de fatia/quadrante de B5
+  clean = clean.replace(/^Entidade nº \d+ da Goetia \([^)]*\)\.\s*/i, '');
+  clean = clean.replace(/^[^.]+\(fatia [^)]*\)\.\s*/i, '');
+  // Remove prefixo de título/direção da Goetia ("Marquês · Leste · ") para ir direto aos atributos simbólicos
+  clean = clean.replace(/^(?:Rei|Duque|Príncipe|Marquês|Presidente|Conde|Cavaleiro)(?:\/[A-Za-zÀ-ÿ]+)?\s*·\s*(?:(?:Leste|Oeste|Norte|Sul)\s*·\s*)?/i, '');
+  clean = clean.replace(/\.$/, '').trim();
+
+  if (!maxLen || clean.length <= maxLen) return clean;
+  const cut = clean.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(' ');
+  const safe = lastSpace > Math.floor(maxLen * 0.55) ? cut.slice(0, lastSpace) : cut;
+  return `${safe.replace(/[,;:\-·\s]+$/, '')}…`;
+}
+
 /**
  * Gera a leitura profunda em 4 dimensões (Prática, Esotérica, Psicológica, Filosófica)
  * para uma célula isolada (Signo Puro) ou contextualizada por suas Faces Herdadas (quando `interp` é passado).
@@ -145,24 +173,30 @@ export function buildCellDepthReading(cell, level, interp = null) {
   const polKey = polarityKeyFromLabel(interp.angularPolarity?.polarityLabel);
   const polDesc = POLARITY_DEPTH[polKey];
   const vClause = vInt?.lastStep
-    ? ` No degrau imediato, ${parent.cell.shortName} ${vInt.lastStep.verb} ${cell.shortName} (${vInt.lastStep.label.toLowerCase()}).`
+    ? ` No degrau imediato, ${parent.cell.name} ${vInt.lastStep.verb} ${cell.name} (${vInt.lastStep.label.toLowerCase()}).`
     : '';
 
   const rootBase = DOMAIN_DEPTH[root.profile.domain] || DOMAIN_DEPTH.fluxo;
+  const sameDomain = root.profile.domain === prof.domain;
+
+  const psychOverlap = sameDomain
+    ? `Como o clima-raiz (${root.cell.name}) e "${cell.name}" compartilham o mesmo eixo de ${prof.domainLabel.toLowerCase()}, ocorre amplificação direta em dupla camada: a temática se intensifica e ganha nitidez máxima, exigindo medida consciente para não saturar em ${prof.tension}.`
+    : `A sobreposição com ${root.cell.name} (${root.profile.domainLabel.toLowerCase()}) cria uma camada psíquica dupla: o terreno profundo de ${root.profile.domainLabel.toLowerCase()} colore o modo como você vivencia ${prof.domainLabel.toLowerCase()}. Sob excesso, vigie ${prof.tension}.`;
+
+  const philOverlap = sameDomain
+    ? `Por estar enraizado em ${root.cell.name} sob a mesma chave simbólica de ${prof.domainLabel.toLowerCase()}, o signo não se dilui em contradições externas — ele cobra coerência radical entre intenção, meio e consequência.`
+    : `Ao mesmo tempo, o terreno superior de ${root.cell.name} lembra que nenhum símbolo existe no vácuo: ${lowerFirst(rootBase.filosofica)}`;
 
   return {
-    pratica: `Nesta face herdada (${root.cell.shortName} › ... › ${cell.shortName}), ${base.pratica} Como está mergulhado no terreno de ${root.cell.name} (${root.profile.elementLabel} · ${root.profile.triaShort}) e ${polDesc}, a execução prática precisa respeitar o ritmo desse clima-raiz.${vClause}`,
+    pratica: `Nesta face herdada (${root.cell.name} › ... › ${cell.name}), ${lowerFirst(base.pratica)} Como está mergulhado no terreno de ${root.cell.name} (${root.profile.elementLabel} · ${root.profile.triaShort}) e ${polDesc}, a execução prática precisa respeitar o ritmo desse clima-raiz.${vClause}`,
     esoterica: `"${cell.name}" (${catDesc}) manifesta aqui uma face específica e irrepetível: a atmosfera-raiz de ${root.cell.name} (${TRIA_DEPTH_PHRASE[root.profile.tria]}) filtra a natureza original de ${prof.elementLabel}/${prof.triaShort}. ${interp.chemistry.summary}${interp.specialNuance ? ` ${interp.specialNuance}` : ''}`,
-    psicologica: `${base.psicologica} A sobreposição com ${root.cell.name} (${root.profile.domainLabel.toLowerCase()}) cria uma camada psíquica dupla: o impulso profundo de ${root.profile.domainLabel.toLowerCase()} colore o modo como você vivencia ${prof.domainLabel.toLowerCase()}. Sob excesso, vigie ${prof.tension}.`,
-    filosofica: `${base.filosofica} Ao mesmo tempo, o terreno superior de ${root.cell.name} lembra que nenhum símbolo existe no vácuo: ${rootBase.filosofica.charAt(0).toLowerCase()}${rootBase.filosofica.slice(1)}`,
+    psicologica: `${base.psicologica} ${psychOverlap}`,
+    filosofica: `${base.filosofica} ${philOverlap}`,
   };
 }
 
-function briefEssence(desc = '', maxLen = 78) {
-  if (!desc) return '';
-  const clean = desc.replace(/\s+/g, ' ').trim();
-  const clause = clean.split(/[.;]/)[0].trim();
-  return clause.length <= maxLen ? clause : `${clause.slice(0, maxLen - 1).trim()}…`;
+function briefEssence(desc = '', maxLen = 0) {
+  return extractSymbolicEssence(desc, maxLen);
 }
 
 // ===== 2B) LEGENDA OFICIAL DE SÍMBOLOS, OPERADORES, ASPECTOS E ESCALAS =====
@@ -236,10 +270,10 @@ function summarizeStageAspects(graph, items) {
     const entry = {
       a: e.a + 1,
       b: e.b + 1,
-      nameA: itA.resolved.layers[4].cell.shortName || itA.resolved.layers[4].cell.name,
-      nameB: itB.resolved.layers[4].cell.shortName || itB.resolved.layers[4].cell.name,
-      b1A: itA.resolved.layers[0].cell.shortName,
-      b1B: itB.resolved.layers[0].cell.shortName,
+      nameA: itA.resolved.layers[4].cell.name,
+      nameB: itB.resolved.layers[4].cell.name,
+      b1A: itA.resolved.layers[0].cell.name,
+      b1B: itB.resolved.layers[0].cell.name,
       symbol: asp.symbol,
       angle: asp.angle,
       aspectName: asp.name,
@@ -272,14 +306,14 @@ function summarizeIsolatedStars(graph, items) {
       return {
         idx,
         nodeNumber: idx + 1,
-        b1Short: b1.shortName || b1.name,
-        b2Short: b2.shortName || b2.name,
-        b3Short: b3.shortName || b3.name,
-        b4Short: b4.shortName || b4.name,
+        b1Short: b1.name,
+        b2Short: b2.name,
+        b3Short: b3.name,
+        b4Short: b4.name,
         b5Name: b5.name,
-        b5Short: b5.shortName || b5.name,
+        b5Short: b5.name,
         b5Category: b5.category,
-        b5Essence: briefEssence(b5.description, 84),
+        b5Essence: briefEssence(b5.description, 0),
         reach: graph.nodeReaches?.[idx]?.radius || 0,
       };
     })
@@ -320,13 +354,13 @@ export function buildCastAnalytics(sim, sPast, sPres, sFut) {
       if (p1Past.tria !== p1Fut.tria || p1Past.element !== p1Fut.element) {
         migratingNodes.push({
           nodeNumber: n.index + 1,
-          fromB1: n.past.resolved.layers[0].cell.shortName,
-          toB1: n.future.resolved.layers[0].cell.shortName,
+          fromB1: n.past.resolved.layers[0].cell.name,
+          toB1: n.future.resolved.layers[0].cell.name,
           fromTria: triaLabels[p1Past.tria],
           toTria: triaLabels[p1Fut.tria],
-          pastB5: n.past.resolved.layers[4].cell.shortName,
-          futureB5: n.future.resolved.layers[4].cell.shortName,
-          futureEssence: briefEssence(n.future.resolved.layers[4].cell.description, 70),
+          pastB5: n.past.resolved.layers[4].cell.name,
+          futureB5: n.future.resolved.layers[4].cell.name,
+          futureEssence: briefEssence(n.future.resolved.layers[4].cell.description, 0),
         });
       }
     } else if (n.past && n.present) {
@@ -335,13 +369,13 @@ export function buildCastAnalytics(sim, sPast, sPres, sFut) {
       if (p1Past.tria !== p1Pres.tria || p1Past.element !== p1Pres.element) {
         migratingNodes.push({
           nodeNumber: n.index + 1,
-          fromB1: n.past.resolved.layers[0].cell.shortName,
-          toB1: n.present.resolved.layers[0].cell.shortName,
+          fromB1: n.past.resolved.layers[0].cell.name,
+          toB1: n.present.resolved.layers[0].cell.name,
           fromTria: triaLabels[p1Past.tria],
           toTria: triaLabels[p1Pres.tria],
-          pastB5: n.past.resolved.layers[4].cell.shortName,
-          futureB5: n.present.resolved.layers[4].cell.shortName,
-          futureEssence: briefEssence(n.present.resolved.layers[4].cell.description, 70),
+          pastB5: n.past.resolved.layers[4].cell.name,
+          futureB5: n.present.resolved.layers[4].cell.name,
+          futureEssence: briefEssence(n.present.resolved.layers[4].cell.description, 0),
         });
       }
     }
@@ -357,11 +391,11 @@ export function buildCastAnalytics(sim, sPast, sPres, sFut) {
     return {
       nodeNumber: node.index + 1,
       f0: node.initialForce,
-      b1Short: res.layers[0].cell.shortName,
+      b1Short: res.layers[0].cell.name,
       b5Name: res.layers[4].cell.name,
-      b5Short: res.layers[4].cell.shortName,
+      b5Short: res.layers[4].cell.name,
       b5Category: res.layers[4].cell.category,
-      b5Essence: briefEssence(res.layers[4].cell.description, 74),
+      b5Essence: briefEssence(res.layers[4].cell.description, 0),
       radius: mark ? Math.round(mark.radius) : Math.round(node.currentRadius),
       focusLabel: mark?.dominantFocus?.label || node.currentFocus?.label || `Núcleo Central (G=${sim.gravity})`,
       interpretation: interpretLaunchForce(node.initialForce),
@@ -376,9 +410,9 @@ export function buildCastAnalytics(sim, sPast, sPres, sFut) {
     const foc = mark?.dominantFocus || n.currentFocus || { kind: 'core', label: `Núcleo Central (G=${sim.gravity})`, pullShare: 1 };
     const entry = {
       nodeNumber: n.index + 1,
-      b5Short: res.layers[4].cell.shortName,
+      b5Short: res.layers[4].cell.name,
       b5Category: res.layers[4].cell.category,
-      b1Short: res.layers[0].cell.shortName,
+      b1Short: res.layers[0].cell.name,
       focusLabel: foc.label,
       sectorName: foc.sectorName || null,
       pullSharePct: Math.round((foc.pullShare || 0) * 100),
@@ -391,8 +425,8 @@ export function buildCastAnalytics(sim, sPast, sPres, sFut) {
     if (n.wandererPeak && (n.wandererPeak.maxShare >= 0.12 || n.wandererPeak.minDist <= 260)) {
       wandererPerturbed.push({
         nodeNumber: n.index + 1,
-        b5Short: res.layers[4].cell.shortName,
-        b1Short: res.layers[0].cell.shortName,
+        b5Short: res.layers[4].cell.name,
+        b1Short: res.layers[0].cell.name,
         wandererId: n.wandererPeak.id,
         pattern: n.wandererPeak.pattern,
         maxSharePct: Math.round(n.wandererPeak.maxShare * 100),
@@ -434,17 +468,17 @@ export function buildCastAnalytics(sim, sPast, sPres, sFut) {
     traditionMap[b5.category].push({
       nodeNumber: n.index + 1,
       name: b5.name,
-      shortName: b5.shortName || b5.name,
-      b1Short: mark.resolved.layers[0].cell.shortName,
-      essence: briefEssence(b5.description, 74),
+      shortName: b5.name,
+      b1Short: mark.resolved.layers[0].cell.name,
+      essence: briefEssence(b5.description, 0),
     });
     if (b2.category === 'Arquétipos de Jung' || b2.category === 'Operações Alquímicas' || b2.category === 'Planetas') {
       b2Highlights.push({
         nodeNumber: n.index + 1,
-        b2Name: b2.shortName || b2.name,
+        b2Name: b2.name,
         b2Category: b2.category,
-        b5Short: b5.shortName || b5.name,
-        b5Essence: briefEssence(b5.description, 64),
+        b5Short: b5.name,
+        b5Essence: briefEssence(b5.description, 0),
       });
     }
   }
@@ -452,26 +486,29 @@ export function buildCastAnalytics(sim, sPast, sPres, sFut) {
     .map(([category, list]) => ({ category, count: list.length, members: list }))
     .sort((a, b) => b.count - a.count);
 
-  // 5) Pivôs principais do marco ativo
-  const activeHubs = activeData.graph.constellations.map((c) => {
-    const hubIdx = c.dynamics?.hubNodeIndex ?? c.nodes[0];
-    const it = activeData.items[hubIdx];
-    const field = activeData.graph.nodeFields?.[hubIdx];
-    const b5 = it.resolved.layers[4].cell;
-    const b1 = it.resolved.layers[0].cell;
-    return {
-      constId: c.id,
-      size: c.nodes.length,
-      nodeNumber: hubIdx + 1,
-      b5Short: b5.shortName || b5.name,
-      b5Category: b5.category,
-      b5Essence: briefEssence(b5.description, 78),
-      b1Short: b1.shortName || b1.name,
-      occupiedFaces: field ? field.occupiedCount : 0,
-      netStateLabel: field ? field.netState.label : '',
-      regimeLabel: c.dynamics ? c.dynamics.regimeLabel : c.dominantElement,
-    };
-  });
+  // 5) Pivôs principais do marco ativo — ordenados pelo maior nº de faces conectadas (verdadeiro pivô estrutural primeiro!)
+  const activeHubs = activeData.graph.constellations
+    .map((c) => {
+      const hubIdx = c.dynamics?.hubNodeIndex ?? c.nodes[0];
+      const it = activeData.items[hubIdx];
+      const field = activeData.graph.nodeFields?.[hubIdx];
+      const b5 = it.resolved.layers[4].cell;
+      const b1 = it.resolved.layers[0].cell;
+      return {
+        constId: c.id,
+        size: c.nodes.length,
+        nodeNumber: hubIdx + 1,
+        b5Short: b5.name,
+        b5Category: b5.category,
+        b5Essence: briefEssence(b5.description, 0),
+        b1Short: b1.name,
+        occupiedFaces: field ? field.occupiedCount : 0,
+        roleLabel: field ? field.role : '',
+        netStateLabel: field ? field.netState.label : '',
+        regimeLabel: c.dynamics ? c.dynamics.regimeLabel : c.dominantElement,
+      };
+    })
+    .sort((a, b) => (b.occupiedFaces - a.occupiedFaces) || (b.size - a.size) || (a.constId - b.constId));
 
   return {
     activeSlot,
@@ -515,7 +552,7 @@ export function buildConstellationDepthReading(constellation, items, graph) {
       nodeNumber: idx + 1,
       b1, b2, b3, b4, b5,
       p1, p5,
-      essence: briefEssence(b5.description, 76),
+      essence: briefEssence(b5.description, 0),
       field: graph.nodeFields?.[idx] || null,
     };
   });
@@ -529,7 +566,7 @@ export function buildConstellationDepthReading(constellation, items, graph) {
 
   const hubMember = memberCells.find((m) => m.idx === dyn?.hubNodeIndex) || memberCells[0];
   const memberRoster = memberCells
-    .map((m) => `N#${m.nodeNumber} ${m.b5.shortName} (${m.b5.category}: ${m.essence})`)
+    .map((m) => `N#${m.nodeNumber} ${m.b5.name} (${m.b5.category}: ${m.essence})`)
     .join('; ');
 
   const ops = dyn ? dyn.opCounts : { potencializa: 0, restringe: 0, equilibra: 0, modifica: 0 };
@@ -543,28 +580,31 @@ export function buildConstellationDepthReading(constellation, items, graph) {
       const mA = memberCells.find(m => m.idx === e.a);
       const mB = memberCells.find(m => m.idx === e.b);
       const opTag = e.interaction ? ` [${e.interaction.pairHeadline}]` : '';
-      return `N#${e.a + 1} (${mA?.b5.shortName}) ${e.aspect.symbol} ${e.aspect.angle}° ${e.aspect.name} com N#${e.b + 1} (${mB?.b5.shortName})${opTag}`;
+      return `N#${e.a + 1} (${mA?.b5.name}) ${e.aspect.symbol} ${e.aspect.angle}° ${e.aspect.name} com N#${e.b + 1} (${mB?.b5.name})${opTag}`;
     });
+  const extraEdges = edgeAspectNotes.length - 4;
   const aspectSummaryText = edgeAspectNotes.length > 0
-    ? `Geometria angular interna: ${edgeAspectNotes.slice(0, 4).join('; ')}${edgeAspectNotes.length > 4 ? ` (+${edgeAspectNotes.length - 4} elos)` : ''}.`
+    ? `Geometria angular interna: ${edgeAspectNotes.slice(0, 4).join('; ')}${extraEdges > 0 ? ` (+${extraEdges} ${extraEdges === 1 ? 'elo' : 'elos'})` : ''}.`
     : '';
 
   let opPractical = '';
   if (ops.restringe > ops.potencializa && ops.restringe >= ops.equilibra) {
-    opPractical = `Com predomínio de Restrição (${ops.restringe}■), o bloqueio concreto recai sobre ${hubMember.b5.shortName} (${hubMember.essence}): negocie limites e resolva este atrito antes de expandir.`;
+    opPractical = `Com predomínio de Restrição (${ops.restringe}■), o bloqueio concreto recai sobre ${hubMember.b5.name} (${hubMember.essence}): negocie limites e resolva este atrito antes de expandir.`;
   } else if (ops.potencializa >= ops.restringe && ops.potencializa >= ops.modifica) {
     opPractical = dyn?.saturatedEdges > 0
-      ? `Há Potencialização com Saturação (${ops.potencializa}▲, ${dyn.saturatedEdges}▲!) em torno de ${hubMember.b5.shortName}: alto rendimento prático, mas exige freio consciente para que "${hubMember.essence}" não transborde em excesso.`
-      : `A sinergia de Potencialização (${ops.potencializa}▲) favorece agir em bloco usando ${hubMember.b5.shortName} (${hubMember.essence}) como alavanca principal.`;
+      ? `Há Potencialização com Saturação (${ops.potencializa}▲, ${dyn.saturatedEdges}▲!) em torno de ${hubMember.b5.name}: alto rendimento prático, mas exige freio consciente para que "${hubMember.essence}" não transborde em excesso.`
+      : `A sinergia de Potencialização (${ops.potencializa}▲) favorece agir em bloco usando ${hubMember.b5.name} (${hubMember.essence}) como alavanca principal.`;
   } else if (ops.modifica >= ops.equilibra) {
-    opPractical = `O predomínio de Modificação (${ops.modifica}◈) mostra transmutação real: a entrada de ${hubMember.b5.shortName} sob o motor de ${hubMember.b2.shortName} reorganiza o método dos demais nodos.`;
+    opPractical = `O predomínio de Modificação (${ops.modifica}◈) mostra transmutação real: a entrada de ${hubMember.b5.name} sob o motor de ${hubMember.b2.name} reorganiza o método dos demais nodos.`;
   } else {
-    opPractical = `O predomínio de Equilíbrio (${ops.equilibra}⚖) sustenta um circuito estável onde ${hubMember.b5.shortName} (${hubMember.essence}) compensa os extremos dos vizinhos.`;
+    opPractical = `O predomínio de Equilíbrio (${ops.equilibra}⚖) sustenta um circuito estável onde ${hubMember.b5.name} (${hubMember.essence}) compensa os extremos dos vizinhos.`;
   }
 
-  const hubSentence = hubMember.field && hubMember.field.occupiedCount >= 2
-    ? `Pivô central: N#${hubMember.nodeNumber} · ${hubMember.b5.name} (${hubMember.b5.category}) em ${hubMember.b1.shortName}, recebendo ${hubMember.field.occupiedCount}/6 faces em estado de "${hubMember.field.netState.label}".`
-    : `Circuito direto centrado em N#${hubMember.nodeNumber} · ${hubMember.b5.name} (${hubMember.b1.shortName}).`;
+  const hubSentence = hubMember.field && hubMember.field.occupiedCount >= 3
+    ? `Pivô estrutural: N#${hubMember.nodeNumber} · ${hubMember.b5.name} (${hubMember.b5.category}) em ${hubMember.b1.name}, recebendo ${hubMember.field.occupiedCount}/6 faces em estado de "${hubMember.field.netState.label}".`
+    : hubMember.field && hubMember.field.occupiedCount === 2
+      ? `Eixo articulador: N#${hubMember.nodeNumber} · ${hubMember.b5.name} (${hubMember.b5.category}) em ${hubMember.b1.name}, conectando 2/6 faces em estado de "${hubMember.field.netState.label}".`
+      : `Circuito direto centrado em N#${hubMember.nodeNumber} · ${hubMember.b5.name} (${hubMember.b1.name}).`;
 
   const axialNote = hasCompression
     ? ` Alerta axial: há compressão ou cabo de guerra em faces opostas (${axialList.map(a => a.label).join(', ')}), exigindo decisão clara sobre o centro.`
@@ -579,9 +619,9 @@ export function buildConstellationDepthReading(constellation, items, graph) {
 
   return {
     pratica: `${hubSentence} ${opPractical} Integrantes em ação: ${memberRoster}.`,
-    esoterica: `Egrégora de ${constellation.nodes.length} forças reunindo ${traditionsHere} ${TRIA_DEPTH_PHRASE[triaKey]} no eixo de ${constellation.dominantElement} (${ops.potencializa}▲ · ${ops.restringe}■ · ${ops.equilibra}⚖ · ${ops.modifica}◈). ${aspectSummaryText} Na camada herdada do pivô, ${hubMember.b1.shortName} › ${hubMember.b2.shortName} › ${hubMember.b3.shortName} › ${hubMember.b4.shortName} canalizam diretamente ${hubMember.b5.name}.${axialNote}`,
-    psicologica: `Complexo psíquico formado por ${memberCells.map(m => `${m.b5.shortName} [motor ${m.b2.shortName}]`).join(', ')}. O pivô N#${hubMember.nodeNumber} (${hubMember.b5.shortName}: "${hubMember.essence}") media os impulsos dos demais nodos; ${domDepth.psicologica} Se houver excesso neste eixo, vigie a sombra de ${hubMember.p5.tension}.`,
-    filosofica: `Esta rede de ${constellation.nodes.length} signos (${memberCells.map(m => m.b5.shortName).join(' · ')}) revela que "${hubMember.essence}" não age sozinho, mas em tensão viva com ${memberCells.filter(m => m.idx !== hubMember.idx).map(m => `${m.b5.shortName} (${m.essence})`).slice(0, 3).join(' e ')}. ${domDepth.filosofica}`,
+    esoterica: `Egrégora de ${constellation.nodes.length} forças reunindo ${traditionsHere} ${TRIA_DEPTH_PHRASE[triaKey]} no eixo de ${constellation.dominantElement} (${ops.potencializa}▲ · ${ops.restringe}■ · ${ops.equilibra}⚖ · ${ops.modifica}◈). ${aspectSummaryText} Na camada herdada do núcleo desta constelação, ${hubMember.b1.name} › ${hubMember.b2.name} › ${hubMember.b3.name} › ${hubMember.b4.name} canalizam diretamente ${hubMember.b5.name}.${axialNote}`,
+    psicologica: `Complexo psíquico formado por ${memberCells.map(m => `${m.b5.name} [motor ${m.b2.name}]`).join(', ')}. O centro N#${hubMember.nodeNumber} (${hubMember.b5.name}: "${hubMember.essence}") media os impulsos dos demais nodos; ${lowerFirst(domDepth.psicologica)} Se houver excesso neste eixo, vigie a sombra de ${hubMember.p5.tension}.`,
+    filosofica: `Esta rede de ${constellation.nodes.length} signos (${memberCells.map(m => m.b5.name).join(' · ')}) revela que "${hubMember.essence}" não age sozinho, mas em tensão viva com ${memberCells.filter(m => m.idx !== hubMember.idx).map(m => `${m.b5.name} (${m.essence})`).slice(0, 3).join(' e ')}. ${domDepth.filosofica}`,
   };
 }
 
@@ -733,11 +773,29 @@ export function buildSynthesisDepthReading(sim, question, sPast, sPres, sFut, pr
 
   const activePol = (activeSlot === 'future' ? sFut : activeSlot === 'present' ? sPres : sPast);
 
+  // Rótulo exato do pivô absoluto da tiragem (já ordenado por maior nº de faces)
+  const topHub = activeHubs[0] || null;
+  const topHubClause = topHub
+    ? topHub.occupiedFaces >= 3
+      ? `o pivô estrutural N#${topHub.nodeNumber} (${topHub.b5Short}, ${topHub.occupiedFaces}/6 faces)`
+      : topHub.occupiedFaces === 2
+        ? `o eixo articulador N#${topHub.nodeNumber} (${topHub.b5Short}, 2/6 faces)`
+        : `o ponto focal N#${topHub.nodeNumber} (${topHub.b5Short}, ${topHub.occupiedFaces}/6 face)`
+    : 'o eixo central da tiragem';
+
+  const harmClause = asp.harmonicPairs.length > 0
+    ? `aspectos harmônicos ativos (${asp.harmonicPairs.length}: ${asp.harmonicPairs.slice(0, 3).map(p => `N#${p.a} ${p.nameA} ${p.symbol} ${p.angle}° ${p.aspectName} N#${p.b} ${p.nameB}`).join('; ')})`
+    : 'pontos de convergência local';
+
+  const tenseClause = asp.tensePairs.length > 0
+    ? `diante de aspectos tensos ativos (${asp.tensePairs.length}: ${asp.tensePairs.slice(0, 3).map(p => `N#${p.a} ${p.nameA} ${p.symbol} ${p.angle}° ${p.aspectName} N#${p.b} ${p.nameB}`).join('; ')})`
+    : 'sem rupturas angulares frontais nas constelações';
+
   return {
     pratica: `${qLine}${hubsText} ${futureNature} ${f0Text} ${critText} ${isoText}`,
     esoterica: `${triaMigrationAnalysis} ${gravDistributionText} Na trama temporal entre os atos, prevalece ${topTempOp[1] > 0 ? tempVerbMap[topTempOp[0]] : 'desdobramento em aberto'}. Forças e tradições presentes no ${activeSlotLabel}: ${tradSummary || 'aguardando consolidação'}.`,
     psicologica: `No plano psíquico desta tiragem (${activeSlotLabel} em polaridade ${activePol.polLabel}, ${activePol.avgPol > 0 ? '+' : ''}${activePol.avgPol} na escala -1 a +1), ${b2Summary || 'os motores internos distribuem-se entre os signos ativos.'} ${tenseAspText} ${critList.length > 0 ? `A sombra concreta a integrar aparece nos eixos críticos (${critList.slice(0, 3).map(c => `N#${c.nodeNumber} ${c.b5Short}: ${c.b5Essence}`).join('; ')}), pedindo consciência em vez de reação automática.` : 'A ausência de detrimentos severos favorece integração lúcida.'} ${isoList.length > 0 ? `Como conteúdos autônomos fora do complexo principal, observe as estrelas isoladas: ${isoList.map(i => `N#${i.nodeNumber} ${i.b5Short}`).join(', ')}.` : ''}`,
-    filosofica: `O arco desta leitura contrapõe ${harmAspText || 'pontos de convergência local'} ${asp.tensePairs.length > 0 ? `diante de ${tenseAspText}` : 'sem rupturas angulares frontais'}. Com Núcleo em G=${sim.gravity} (${focusGroups.core.length} nodos no centro vs ${focusGroups.b1.length + focusGroups.wanderer.length} em territórios externos) e F₀ variando de ${f0Min.f0} (N#${f0Min.nodeNumber} ${f0Min.b5Short}) a ${f0Max.f0} (N#${f0Max.nodeNumber} ${f0Max.b5Short}), a questão convida a distinguir o que já orbita por gravidade própria (${orbitCount} em órbita) do que retorna como resposta direta às escolhas presentes (${neg50Count} em retorno -50%), assumindo responsabilidade sobre o pivô ${activeHubs[0] ? `N#${activeHubs[0].nodeNumber} (${activeHubs[0].b5Short})` : 'central'} sem ignorar os desvios sutis dos errantes.`,
+    filosofica: `O arco desta leitura articula ${harmClause}, ${tenseClause}. Com Núcleo em G=${sim.gravity} (${focusGroups.core.length} nodos no centro vs ${focusGroups.b1.length + focusGroups.wanderer.length} em territórios externos) e F₀ variando de ${f0Min.f0} (N#${f0Min.nodeNumber} ${f0Min.b5Short}) a ${f0Max.f0} (N#${f0Max.nodeNumber} ${f0Max.b5Short}), a questão convida a distinguir o que já orbita por gravidade própria (${orbitCount} em órbita) do que retorna como resposta direta às escolhas presentes (${neg50Count} em retorno -50%), assumindo responsabilidade sobre ${topHubClause} sem ignorar os desvios sutis dos errantes.`,
   };
 }
 

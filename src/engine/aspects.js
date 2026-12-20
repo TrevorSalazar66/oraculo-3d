@@ -175,6 +175,49 @@ export function cellOffsetVector(cell, size) {
  * Permite que dois caminhos com o mesmo signo final tenham resultados distintos
  * (Exaltação/Fluxo vs. Prova/Atrito vs. Detrimento/Inversão) de acordo com os ângulos internos.
  */
+/**
+ * Classifica uma nota numérica de polaridade angular na escala oficial [-1.00, +1.00].
+ * Fonte única de verdade usada nas fichas dos nodos, na Síntese, na Legenda e no Markdown.
+ */
+export function classifyPolarityScore(rawScore) {
+  const score = Math.max(-1, Math.min(1, Number((rawScore || 0).toFixed(2))));
+
+  if (score >= 0.45) {
+    return {
+      score,
+      polarityLabel: 'Exaltação · Fluxo Pleno',
+      polarityColor: '#22c55e',
+      summary: 'Os vetores das camadas internas alinham-se em harmonia (Conjunção/Trígono/Sextil): o caminho exalta e potencializa a expressão limpa do signo.',
+    };
+  }
+  if (score >= 0.05) {
+    return {
+      score,
+      polarityLabel: 'Abertura · Mediação',
+      polarityColor: '#38bdf8',
+      summary: 'Inclinação angular favorável com margem de ajuste: o caminho abre via prática quando conduzido com clareza.',
+    };
+  }
+  if (score > -0.45) {
+    return {
+      score,
+      polarityLabel: 'Prova · Atrito Dinâmico',
+      polarityColor: '#f59e0b',
+      summary: 'Vetores em corte transversal ou ajuste (Quadratura/Quincúncio): o caminho exige ação consciente, disciplina ou redirecionamento para destravar.',
+    };
+  }
+  return {
+    score,
+    polarityLabel: 'Detrimento · Sombra Emergente',
+    polarityColor: '#ef4444',
+    summary: 'Oposição ou inversão vetorial acumulada entre camadas: o signo opera em detrimento/atrito severo, invertendo sua facilidade natural em teste ou excesso.',
+  };
+}
+
+/**
+ * Resume a polaridade angular acumulada de um caminho fractal B1 -> ... -> Bk
+ * na escala padronizada [-1.00, +1.00].
+ */
 export function summarizePathAspects(stepAspects) {
   if (!stepAspects || stepAspects.length === 0) {
     return {
@@ -191,40 +234,11 @@ export function summarizePathAspects(stepAspects) {
     const a = stepAspects[i];
     // Camadas mais próximas da raiz (B1->B2) têm peso ligeiramente maior na direção global
     const weight = 1.2 - i * 0.15;
-    weightedSum += a.polarity * a.strength * weight;
+    // Normaliza a.polarity ([-2, +2]) para [-1, +1]
+    weightedSum += (a.polarity / 2) * a.strength * weight;
     totalWeight += weight;
   }
 
-  const score = totalWeight > 0 ? Number((weightedSum / totalWeight).toFixed(2)) : 0;
-
-  if (score >= 0.75) {
-    return {
-      score,
-      polarityLabel: 'Exaltação · Fluxo Pleno',
-      polarityColor: '#22c55e',
-      summary: 'Os vetores das camadas internas alinham-se em harmonia (Conjunção/Trígono/Sextil): o caminho exalta e potencializa a expressão limpa do signo.',
-    };
-  }
-  if (score >= 0.15) {
-    return {
-      score,
-      polarityLabel: 'Abertura · Mediação',
-      polarityColor: '#38bdf8',
-      summary: 'Inclinação angular favorável com margem de ajuste: o caminho abre via prática quando conduzido com clareza.',
-    };
-  }
-  if (score > -0.65) {
-    return {
-      score,
-      polarityLabel: 'Tensão · Prova Dinâmica',
-      polarityColor: '#f59e0b',
-      summary: 'Vetores em corte transversal ou ajuste (Quadratura/Quincúncio): o caminho exige ação consciente, disciplina ou redirecionamento para destravar.',
-    };
-  }
-  return {
-    score,
-    polarityLabel: 'Detrimento · Sombra Emergente',
-    polarityColor: '#ef4444',
-    summary: 'Oposição ou inversão vetorial acumulada entre camadas: o signo opera em detrimento/atrito severo, invertendo sua facilidade natural em teste ou excesso.',
-  };
+  const score = totalWeight > 0 ? weightedSum / totalWeight : 0;
+  return classifyPolarityScore(score);
 }

@@ -31,6 +31,7 @@ import { buildEmergingConstellations } from '../src/engine/constellation.js';
 import {
   angleBetweenVectors3D,
   classifyAngleAspect,
+  classifyPolarityScore,
   computeVectorAspect,
 } from '../src/engine/aspects.js';
 import {
@@ -46,7 +47,9 @@ import {
   buildConstellationDepthReading,
   buildExternalReferences,
   buildSynthesisDepthReading,
+  extractSymbolicEssence,
 } from '../src/engine/depth.js';
+import { buildReadingExportText } from '../src/ui/castView.js';
 
 test('Catálogo completo: 5 camadas cúbicas perfeitas totalizando 557 entradas', () => {
   assert.equal(BLOCKS.length, 5);
@@ -125,8 +128,8 @@ test('Motor de Aspectos Angulares 3D: ângulos exatos e polaridade distinta por 
 
   const interpPos = interpretPath(chain, [80, 80, 80, 80, 80], alignedVecs);
   const interpNeg = interpretPath(chain, [80, 80, 80, 80, 80], opposedVecs);
-  assert.ok(interpPos.angularPolarity.score > 1.0);
-  assert.ok(interpNeg.angularPolarity.score < -1.0);
+  assert.ok(interpPos.angularPolarity.score >= 0.45 && interpPos.angularPolarity.score <= 1.0);
+  assert.ok(interpNeg.angularPolarity.score <= -0.45 && interpNeg.angularPolarity.score >= -1.0);
   assert.notEqual(interpPos.angularPolarity.polarityLabel, interpNeg.angularPolarity.polarityLabel);
 });
 
@@ -475,4 +478,82 @@ test('Síntese 100% ancorada em dados reais: focos gravitacionais, críticos, is
   assert.equal(SYMBOL_LEGEND.aspects.length, 6);
   assert.equal(SYMBOL_LEGEND.polarityScale.bands.length, 4);
   assert.ok(SYMBOL_LEGEND.physics.length >= 5);
+});
+
+test('Regressão de qualidade: escala de polaridade, isoladas 0/6f, pivô real, sem duplicação B1=B5, essência limpa e .md completo', () => {
+  // 1) Escala única de polaridade [-1.00, +1.00]
+  assert.equal(classifyPolarityScore(0.09).polarityLabel, 'Abertura · Mediação');
+  assert.equal(classifyPolarityScore(0.14).polarityLabel, 'Abertura · Mediação');
+  assert.equal(classifyPolarityScore(0.61).polarityLabel, 'Exaltação · Fluxo Pleno');
+  assert.equal(classifyPolarityScore(-0.10).polarityLabel, 'Prova · Atrito Dinâmico');
+  assert.equal(classifyPolarityScore(-0.50).polarityLabel, 'Detrimento · Sombra Emergente');
+
+  // 2) Estrela Isolada (0/6 faces) NUNCA pode ser rotulada como Ponte/Articulador
+  const sampleItem = { index: 0, pos: { x: 100, y: 0, z: 0 }, resolved: resolveNormalizedPoint(0.6, 0.5, 0.5) };
+  const isoField = computeNodeConstellationField(0, [sampleItem], []);
+  assert.equal(isoField.occupiedCount, 0);
+  assert.equal(isoField.role, 'Estrela Isolada (0/6 faces)');
+  assert.equal(isoField.roleShort, 'Isolada');
+
+  // 3) Essência simbólica limpa (sem prefixo "Entidade nº X da Goetia" ou "Anjos (Yesod) (fatia ...)")
+  const shax = BLOCKS[4].cells.find(c => c.id === 'b5_goetia_44');
+  const rochel = BLOCKS[4].cells.find(c => c.name.includes('Rochel'));
+  assert.ok(shax && rochel);
+  const shaxEss = extractSymbolicEssence(shax.description, 0);
+  const rochelEss = extractSymbolicEssence(rochel.description, 0);
+  assert.ok(!shaxEss.includes('Entidade nº'), `Prefixo técnico vazou em Shax: ${shaxEss}`);
+  assert.ok(!rochelEss.includes('fatia Enxofre'), `Prefixo técnico vazou em Rochel: ${rochelEss}`);
+  assert.ok(shaxEss.length > 20 && rochelEss.length > 20);
+
+  // 4) Sem duplicação literal quando B1 e B5 têm o mesmo domínio (ex.: Fogo·Enxofre + entidade de impulso)
+  const fogoEnxofre = getCellAt(0, 0, 2, 0);
+  const vehuiah = BLOCKS[4].cells.find(c => c.id === 'b5_anjo_1');
+  const sameDomInterp = interpretPath([fogoEnxofre, BLOCKS[1].cells[0], BLOCKS[2].cells[0], BLOCKS[3].cells[0], vehuiah]);
+  const sameDomDepth = buildCellDepthReading(vehuiah, 5, sameDomInterp);
+  assert.ok(!sameDomDepth.psicologica.includes('impulso & vontade colore o modo como você vivencia impulso & vontade'));
+  assert.ok(!/Nesta face herdada \([^)]+\), [A-ZÁÉÍÓÚÂÊÔÃÕ]/.test(sameDomDepth.pratica), 'Não deve haver maiúscula após vírgula');
+  const philSentences = sameDomDepth.filosofica.split('. ').map(s => s.trim());
+  assert.equal(new Set(philSentences).size, philSentences.length, 'Frase filosófica não deve duplicar');
+
+  // 5) Pivô principal ordenado por maior nº de faces + Markdown completo com Herança Hierárquica e sem "1 elos"
+  const sim = createCastSimulation(18);
+  const advanceAll = (max = 1400) => {
+    for (let i = 0; i < max && !sim.stagePaused; i++) stepCastSimulation(sim, 1 / 30);
+  };
+  advanceAll();
+  advanceCastStage(sim);
+  advanceAll();
+  advanceCastStage(sim);
+  advanceAll(1600);
+
+  const mkSlot = (slot) => {
+    const items = sim.nodes.map(n => ({ index: n.index, pos: n[slot].pos, resolved: n[slot].resolved }));
+    const graph = buildEmergingConstellations(items);
+    const overview = interpretConstellation(items.map(x => x.resolved), items.map(x => x.index + 1));
+    const avgPol = 0.15;
+    return {
+      readyCount: 18,
+      total: 18,
+      graph,
+      overview,
+      avgPol,
+      polLabel: classifyPolarityScore(avgPol).polarityLabel,
+      items,
+    };
+  };
+  const sPast = mkSlot('past');
+  const sPres = mkSlot('present');
+  const sFut = mkSlot('future');
+  const analytics = buildCastAnalytics(sim, sPast, sPres, sFut);
+  for (let i = 1; i < analytics.activeHubs.length; i++) {
+    assert.ok(analytics.activeHubs[i - 1].occupiedFaces >= analytics.activeHubs[i].occupiedFaces, 'activeHubs deve estar ordenado por maior nº de faces');
+  }
+
+  const synth = buildSynthesisDepthReading(sim, 'Teste regressão', sPast, sPres, sFut, analytics);
+  assert.ok(!/\. [a-zà-ÿ]/.test(synth.filosofica), `Minúscula após ponto final na Síntese Filosófica: ${synth.filosofica}`);
+
+  const md = buildReadingExportText(sim, 'Teste regressão', sPast, sPres, sFut, synth, analytics);
+  assert.ok(md.includes('Operadores Relacionais (4 Base + Saturação)'));
+  assert.ok(md.includes('## Herança Hierárquica por Nodo'));
+  assert.ok(!/\b1 elos\b/.test(md), 'Markdown não deve conter "1 elos"');
 });

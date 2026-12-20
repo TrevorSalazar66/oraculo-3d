@@ -326,12 +326,13 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
   };
 }
 
-function extractEssence(desc = '', maxLen = 88) {
+function extractEssence(desc = '') {
   if (!desc) return '';
-  const clean = desc.replace(/\s+/g, ' ').trim();
-  const firstClause = clean.split(/[.;]/)[0].trim();
-  if (firstClause.length <= maxLen) return firstClause;
-  return `${firstClause.slice(0, maxLen - 1).trim()}…`;
+  let clean = desc.replace(/\s+/g, ' ').trim();
+  clean = clean.replace(/^Entidade nº \d+ da Goetia \([^)]*\)\.\s*/i, '');
+  clean = clean.replace(/^[^.]+\(fatia [^)]*\)\.\s*/i, '');
+  clean = clean.replace(/^(?:Rei|Duque|Príncipe|Marquês|Presidente|Conde|Cavaleiro)(?:\/[A-Za-zÀ-ÿ]+)?\s*·\s*(?:(?:Leste|Oeste|Norte|Sul)\s*·\s*)?/i, '');
+  return clean.replace(/\.$/, '').trim();
 }
 
 /**
@@ -366,7 +367,7 @@ export function interpretConstellation(firedNodes, nodeNumbers = null) {
 
     const reasons = [];
     if (peakLayer.intensity >= 75) {
-      reasons.push(`pico ${peakLayer.intensity}% em B${peakLayer.level} (${peakLayer.cell.shortName})`);
+      reasons.push(`pico ${peakLayer.intensity}% em B${peakLayer.level} (${peakLayer.cell.name})`);
     }
     if (interp.chemistry.kind === 'saturacao') {
       reasons.push('Ressonância Máxima / Saturação');
@@ -381,11 +382,11 @@ export function interpretConstellation(firedNodes, nodeNumbers = null) {
       criticalNodes.push({
         idx,
         nodeNumber,
-        b1Short: b1Cell.shortName || b1Cell.name,
+        b1Short: b1Cell.name,
         b5Name: b5Cell.name,
-        b5Short: b5Cell.shortName || b5Cell.name,
+        b5Short: b5Cell.name,
         b5Category: b5Cell.category,
-        b5Essence: extractEssence(b5Cell.description, 80),
+        b5Essence: extractEssence(b5Cell.description),
         peakLayerLevel: peakLayer.level,
         peakIntensity: peakLayer.intensity,
         chemistryKind: interp.chemistry.kind,
