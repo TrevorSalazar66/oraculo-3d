@@ -143,9 +143,12 @@ export function renderBlocoTab(ctx) {
       const aspBadge = item.aspect
         ? ` · <span style="color:${item.aspect.color};font-weight:700">${item.aspect.symbol} ${item.aspect.angle}° ${escapeHtml(item.aspect.name)}</span>`
         : '';
+      const opBadge = item.interaction
+        ? `<span class="op-pill" style="color:${item.interaction.color};border-color:${item.interaction.color}55">${item.interaction.symbol} ${escapeHtml(item.interaction.shortLabel)}</span>`
+        : '';
       return `<div class="stack-row ${isCur ? 'current' : ''}">
         <div class="stack-top">
-          <span>B${item.level} · ${escapeHtml(item.cell.name)}</span>
+          <span>B${item.level} · ${escapeHtml(item.cell.name)} ${opBadge}</span>
           <span style="color:#94a3b8;font-size:10px">${escapeHtml(item.profile.elementLabel)} · ${escapeHtml(item.profile.triaShort)}${aspBadge}</span>
         </div>
         <div class="stack-effect">${escapeHtml(item.role)} — ${escapeHtml(item.effect)}</div>
@@ -225,7 +228,10 @@ export function renderBlocoTab(ctx) {
     ${rootSwitcherHtml}
 
     <div class="section-card">
-      <div class="section-head"><span class="section-title">Pilha de Camadas deste Endereço (${chain.length}/5)</span></div>
+      <div class="section-head">
+        <span class="section-title">Pilha de Camadas & Interações Verticais (${chain.length}/5)</span>
+        ${state.levelIndex > 0 && interp.verticalInteraction ? `<span class="chem-badge" style="background:${interp.verticalInteraction.color}">${interp.verticalInteraction.symbol} ${escapeHtml(interp.verticalInteraction.label)}</span>` : ''}
+      </div>
       <div class="stack-card">${stackHtml}</div>
     </div>
 

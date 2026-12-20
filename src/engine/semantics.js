@@ -122,19 +122,94 @@ const EXACT_OVERRIDES = {
   Citrinitas: { element: 'ar', tria: 'enxofre', domain: 'lucidez' },
   Rubedo: { element: 'fogo', tria: 'enxofre', domain: 'soberania' },
 
-  // Runas-chave
+  // Runas-chave e Elder Futhark
   'Isa (ᛁ)': { element: 'terra-agua', tria: 'sal', domain: 'estrutura' },
   'Fehu (ᚠ)': { element: 'fogo', tria: 'enxofre', domain: 'abundancia' },
+  'Uruz (ᚢ)': { element: 'terra', tria: 'enxofre', domain: 'impulso' },
   'Thurisaz (ᚦ)': { element: 'fogo-terra', tria: 'enxofre', domain: 'ruptura' },
   'Hagalaz (ᚺ)': { element: 'terra-agua', tria: 'enxofre', domain: 'ruptura' },
   'Kenaz (ᚲ)': { element: 'fogo', tria: 'mercurio', domain: 'lucidez' },
   'Laguz (ᛚ)': { element: 'agua', tria: 'mercurio', domain: 'fluxo' },
   'Sowilo (ᛊ)': { element: 'fogo', tria: 'enxofre', domain: 'soberania' },
   'Ansuz (ᚨ)': { element: 'ar', tria: 'mercurio', domain: 'lucidez' },
+  'Raidho (ᚱ)': { element: 'ar', tria: 'mercurio', domain: 'fluxo' },
   'Gebo (ᚷ)': { element: 'ar', tria: 'mercurio', domain: 'vinculo' },
+  'Wunjo (ᚹ)': { element: 'ar', tria: 'mercurio', domain: 'vinculo' },
+  'Jera (ᛃ)': { element: 'terra', tria: 'sal', domain: 'abundancia' },
+  'Eihwaz (ᛇ)': { element: 'fogo-terra', tria: 'sal', domain: 'transmutacao' },
+  'Algiz (ᛉ)': { element: 'ar', tria: 'enxofre', domain: 'estrutura' },
+  'Tiwaz (ᛏ)': { element: 'fogo', tria: 'enxofre', domain: 'soberania' },
   'Berkano (ᛒ)': { element: 'terra-agua', tria: 'sal', domain: 'abundancia' },
+  'Ehwaz (ᛖ)': { element: 'terra', tria: 'mercurio', domain: 'vinculo' },
+  'Mannaz (ᛗ)': { element: 'ar', tria: 'mercurio', domain: 'lucidez' },
   'Othala (ᛟ)': { element: 'terra', tria: 'sal', domain: 'estrutura' },
   'Perthro (ᛈ)': { element: 'agua', tria: 'mercurio', domain: 'misterio' },
+
+  // Mundos de Yggdrasil
+  Asgard: { element: 'fogo-ar', tria: 'enxofre', domain: 'soberania' },
+  Vanaheim: { element: 'terra-agua', tria: 'mercurio', domain: 'abundancia' },
+  Alfheim: { element: 'ar', tria: 'mercurio', domain: 'lucidez' },
+  Jotunheim: { element: 'terra-agua', tria: 'sal', domain: 'ruptura' },
+  'Wyrd / Yggdrasil': { element: 'eter', tria: 'mercurio', domain: 'transmutacao' },
+
+  // Kabbalah (Sephiroth) & Arcanos Maiores (correspondências herméticas clássicas)
+  '1 · Kether (Coroa)': { element: 'eter', tria: 'enxofre', domain: 'soberania' },
+  '2 · Chokmah (Sabedoria)': { element: 'fogo', tria: 'enxofre', domain: 'impulso' },
+  '3 · Binah (Entendimento)': { element: 'agua', tria: 'sal', domain: 'estrutura' },
+  '4 · Chesed (Misericórdia)': { element: 'agua', tria: 'enxofre', domain: 'abundancia' },
+  '7 · Netzach (Vitória)': { element: 'fogo', tria: 'mercurio', domain: 'vinculo' },
+  'Kaph (כ)': { element: 'fogo-ar', tria: 'mercurio', domain: 'abundancia' },
+  '0 · O Louco': { element: 'ar', tria: 'enxofre', domain: 'fluxo' },
+  'I · O Mago': { element: 'ar', tria: 'mercurio', domain: 'lucidez' },
+  'III · A Imperatriz': { element: 'terra-agua', tria: 'mercurio', domain: 'abundancia' },
+  'V · O Hierofante': { element: 'terra', tria: 'sal', domain: 'estrutura' },
+  'VI · Os Enamorados': { element: 'ar', tria: 'mercurio', domain: 'vinculo' },
+  'VII · O Carro': { element: 'agua', tria: 'enxofre', domain: 'impulso' },
+  'VIII · A Força': { element: 'fogo', tria: 'enxofre', domain: 'soberania' },
+  'XII · O Enforcado': { element: 'agua', tria: 'sal', domain: 'transmutacao' },
+  'XIII · A Morte': { element: 'agua', tria: 'sal', domain: 'transmutacao' },
+  'XIV · A Temperança': { element: 'fogo', tria: 'mercurio', domain: 'transmutacao' },
+  'XV · O Diabo': { element: 'terra', tria: 'sal', domain: 'vinculo' },
+  'XXI · O Mundo': { element: 'terra', tria: 'sal', domain: 'soberania' },
+
+  // Baralho Cigano (Lenormand)
+  '01 · O Cavaleiro': { element: 'fogo', tria: 'enxofre', domain: 'impulso' },
+  '02 · O Trevo': { element: 'terra', tria: 'mercurio', domain: 'abundancia' },
+  '03 · O Navio': { element: 'agua', tria: 'mercurio', domain: 'fluxo' },
+  '06 · As Nuvens': { element: 'ar-agua', tria: 'mercurio', domain: 'misterio' },
+  '07 · A Serpente': { element: 'fogo-terra', tria: 'enxofre', domain: 'transmutacao' },
+  '09 · O Buquê': { element: 'terra-agua', tria: 'mercurio', domain: 'abundancia' },
+  '10 · A Foice': { element: 'ar', tria: 'enxofre', domain: 'ruptura' },
+  '11 · O Chicote': { element: 'fogo', tria: 'enxofre', domain: 'ruptura' },
+  '12 · Os Pássaros': { element: 'ar', tria: 'mercurio', domain: 'lucidez' },
+  '16 · A Estrela': { element: 'ar', tria: 'mercurio', domain: 'lucidez' },
+  '17 · A Cegonha': { element: 'ar', tria: 'mercurio', domain: 'transmutacao' },
+  '18 · O Cão': { element: 'terra', tria: 'sal', domain: 'vinculo' },
+  '20 · O Jardim': { element: 'terra', tria: 'mercurio', domain: 'vinculo' },
+  '22 · Os Caminhos': { element: 'ar', tria: 'mercurio', domain: 'fluxo' },
+  '23 · Os Ratos': { element: 'terra', tria: 'sal', domain: 'ruptura' },
+  '24 · O Coração': { element: 'agua', tria: 'mercurio', domain: 'vinculo' },
+  '25 · O Anel': { element: 'terra', tria: 'sal', domain: 'vinculo' },
+  '26 · Os Livros': { element: 'ar', tria: 'sal', domain: 'misterio' },
+  '28 · O Cigano (Homem)': { element: 'fogo', tria: 'enxofre', domain: 'impulso' },
+  '29 · A Cigana (Mulher)': { element: 'agua', tria: 'mercurio', domain: 'vinculo' },
+  '36 · A Cruz': { element: 'terra', tria: 'sal', domain: 'estrutura' },
+
+  // Letras Enoquianas (correspondência elemental das Watchtowers)
+  'Un (A)': { element: 'ar', tria: 'enxofre', domain: 'impulso' },
+  'Pa (B)': { element: 'terra', tria: 'sal', domain: 'estrutura' },
+  'Veh (C/K)': { element: 'fogo', tria: 'enxofre', domain: 'impulso' },
+  'Or (F)': { element: 'fogo', tria: 'enxofre', domain: 'soberania' },
+  'Drux (N)': { element: 'agua', tria: 'mercurio', domain: 'fluxo' },
+  'Ged (G)': { element: 'terra-agua', tria: 'mercurio', domain: 'vinculo' },
+  'Graph (E)': { element: 'ar', tria: 'mercurio', domain: 'lucidez' },
+  'Tal (M)': { element: 'agua', tria: 'mercurio', domain: 'misterio' },
+  'Gon (I/Y)': { element: 'fogo-ar', tria: 'enxofre', domain: 'lucidez' },
+  'Ur (L)': { element: 'ar', tria: 'mercurio', domain: 'soberania' },
+  'Mals (P)': { element: 'fogo', tria: 'enxofre', domain: 'ruptura' },
+  'Ceph (Z)': { element: 'ar', tria: 'enxofre', domain: 'ruptura' },
+  'Pal (X)': { element: 'fogo-ar', tria: 'mercurio', domain: 'transmutacao' },
+  'Van (U/V)': { element: 'terra', tria: 'mercurio', domain: 'vinculo' },
 
   // Panteão Afro-brasileiro
   Oxalá: { element: 'eter', tria: 'enxofre', domain: 'soberania' },
@@ -207,6 +282,15 @@ function inferFromText(cell, level) {
   else if (/raio|tempest|trovao|plasma|urano/.test(txt)) element = 'fogo-ar';
   else if (/magma|forja|ferreiro|submundo|plutao|abismo|qliphoth|goetia/.test(txt)) element = 'fogo-terra';
   else if (/nevoa|sonho|oniric|veu|crepusculo/.test(txt)) element = 'ar-agua';
+  else if (cell.category === '72 Anjos') {
+    // Coro Angélico da Árvore da Vida define o elemento nativo dos 72 Anjos
+    if (/seraf|virtud/.test(txt)) element = 'fogo';
+    else if (/querub|arcanj/.test(txt)) element = 'ar';
+    else if (/tronos/.test(txt)) element = 'terra';
+    else if (/dominac|principad/.test(txt)) element = 'agua';
+    else if (/potestad/.test(txt)) element = 'fogo-terra';
+    else element = 'ar-agua'; // Coro Anjos (Yesod · Lua/Ar)
+  }
 
   // Tria Prima inferida
   let tria = 'mercurio';
@@ -220,15 +304,15 @@ function inferFromText(cell, level) {
 
   // Domínio funcional inferido
   let domain = 'fluxo';
-  if (/amor|afeto|desejo|beleza|venus|coracao|amante|paixao|enamorad|atracao|vinculo|alianca/.test(txt)) domain = 'vinculo';
-  else if (/guerra|coragem|impulso|fogo|forca|heroi|combate|ataque|avanco|iniciativa/.test(txt)) domain = 'impulso';
-  else if (/estrutura|limite|lei|ordem|casa|ancora|pedra|estabil|base|fundacao|raiz|saturno|gelo/.test(txt)) domain = 'estrutura';
-  else if (/ruptura|corte|colapso|foice|torre|rebelde|crise|choque|conflito|granizo|tempestade|separac/.test(txt)) domain = 'ruptura';
-  else if (/sabio|sabedoria|mente|escrita|logica|ciencia|clareza|discern|verdade|conhecimento|livro|carta|estrela/.test(txt)) domain = 'lucidez';
-  else if (/oculto|segredo|sonho|abismo|noite|lua|silencio|sombra|misterio|submundo|veu|nevoa|da'at/.test(txt)) domain = 'misterio';
-  else if (/transmut|alquimi|morte|renasc|cura|ciclo|ferment|putref|dissol|mudanca|metamorf/.test(txt)) domain = 'transmutacao';
-  else if (/abund|riqueza|colheita|prosper|fortuna|peixes|fertil|tesouro|multiplic|expans|buque|trevo/.test(txt)) domain = 'abundancia';
-  else if (/soberan|rei|imperador|coroa|justica|governa|comando|autoridade|vitoria|sol/.test(txt)) domain = 'soberania';
+  if (/amor|afeto|desejo|beleza|venus|coracao|amante|paixao|enamorad|atracao|vinculo|alianca|reconcil|harmoni|amizad|lealdad/.test(txt)) domain = 'vinculo';
+  else if (/guerra|coragem|impulso|fogo|forca|heroi|combate|ataque|avanco|iniciativa|vontad|energia|ardor|audaci/.test(txt)) domain = 'impulso';
+  else if (/estrutura|limite|lei|ordem|casa|ancora|pedra|estabil|base|fundacao|raiz|saturno|gelo|protec|defes|escudo|pacienc|disciplin|fidelid/.test(txt)) domain = 'estrutura';
+  else if (/ruptura|corte|colapso|foice|torre|rebelde|crise|choque|conflito|granizo|tempestade|separac|destru|desconstru|quebra/.test(txt)) domain = 'ruptura';
+  else if (/sabio|sabedoria|mente|escrita|logica|ciencia|clareza|discern|verdade|conhecimento|livro|carta|estrela|intelect|estudo|ensino|comunic|conselho|inteligenc/.test(txt)) domain = 'lucidez';
+  else if (/oculto|segredo|sonho|abismo|noite|lua|silencio|sombra|misterio|submundo|veu|nevoa|da'at|intuic|profund|revelac|contemplac/.test(txt)) domain = 'misterio';
+  else if (/transmut|alquimi|morte|renasc|cura|ciclo|ferment|putref|dissol|mudanca|metamorf|purific|renov|regener/.test(txt)) domain = 'transmutacao';
+  else if (/abund|riqueza|colheita|prosper|fortuna|peixes|fertil|tesouro|multiplic|expans|buque|trevo|generos|fruct|dons|criac/.test(txt)) domain = 'abundancia';
+  else if (/soberan|rei|imperador|coroa|justica|governa|comando|autoridade|vitoria|sol|honra|lideranc|dignid|nobreza/.test(txt)) domain = 'soberania';
 
   return { element, tria, domain };
 }

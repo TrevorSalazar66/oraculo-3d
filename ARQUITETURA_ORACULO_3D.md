@@ -202,10 +202,28 @@ Organizado em **3 fatias horizontais exatas de `6 × 6 × 2 = 72` blocos**, espe
 
 ---
 
-## 6. Próximos Passos (Do Modelo à Prática)
+## 6. Motor Interpretativo Relacional, Aspectos 3D & Constelações de 6 Faces (Implementado)
 
-1. **Definir o posicionamento interno `(x, y, z)` dentro dos Blocos 2, 3, 4 e 5** (como os grupos se organizam espacialmente em cada cubo — ex.: quais subcubos ficam perto do centro e quais ficam nas bordas/faces).
-2. **Definir a curadoria exata das 4 listas de 18 divindades** (Nórdico, Egípcio, Greco-Romano e Afro-brasileiro) + confirmar a lista das 12 operações alquímicas e 12 arquétipos de Jung.
-3. **Definir o motor de leitura funcional** (como um disparo de nodos se traduz em leitura das 5 camadas + intensidade local + tensão/harmonia + constelação — etapa onde vamos testar e validar o Bloco 4 na prática).
-4. **Construir a base de dados completa (JSON/TS)** com todas as `557` entradas reais.
-5. **Construir o Explorador 3D Mobile-First** para navegar nos 5 níveis fractais e testar tiragens ao vivo no celular.
+1. **Aspectos Angulares 3D (`src/engine/aspects.js`):**
+   - Álgebra vetorial pura entre vetores 3D (`0° ☌ Conjunção`, `60° ⚹ Sextil`, `90° □ Quadratura`, `120° △ Trígono`, `150° ⚻ Quincúncio`, `180° ☍ Oposição`), aplicada tanto entre nodos a partir do Núcleo quanto recursivamente nas transições `B1 → B2 → B3 → B4 → B5` para gerar **Exaltação**, **Abertura**, **Prova/Atrito** ou **Detrimento/Sombra Emergente**.
+2. **Motor de Interações Relacionais entre Signos (`src/engine/interactions.js`):**
+   - Cruza **Matriz Funcional assimétrica `10×10`**, **Química Elemental** (afinidade, alimentação, contraste e fusão em 3º estado alquímico), **Dinâmica da Tria Prima** (`Sal` contém `Enxofre`; `Enxofre` pressiona/modifica `Sal`; `Mercúrio` media), **Aspectos 3D** e **Eixo de Faces** para classificar qualquer relação direcional `A → B` nos **4 operadores fundamentais**:
+     - **Potencializa (`▲`)** — com alerta não-moral de **Saturação (`▲!`)** quando há acúmulo extremo sem contrapeso;
+     - **Restringe (`■`)** — contenção, limite, freio ou atrito;
+     - **Equilibra (`⚖`)** — contrapeso, compensação e mediação estável;
+     - **Modifica (`◈`)** — transmutação qualitativa ou 3º estado alquímico (`Raio`, `Magma`, `Névoa`, `Gelo`).
+   - Aplicado nos **3 planos** do oráculo: **Horizontal** (constelações entre nodos), **Vertical** (degraus `B1→B2→B3→B4→B5`) e **Temporal** (arco `Passado → Presente → Futuro` do mesmo nodo).
+3. **Constelações de 6 Faces & Campo Composto (`src/engine/constellation.js`):**
+   - Cada bloco cúbico indivisível possui **6 faces (`+Y, -Y, +X, -X, +Z, -Z`)**, permitindo que um nodo conecte-se a **até 6 vizinhos simultâneos** (no máximo 1 vizinho por face) dentro do seu alcance hierárquico `R`.
+   - Para cada nodo conectado a `1..6` faces, o motor calcula o **Campo Relacional Composto** (papel estrutural *Isolada / Ponta / Ponte / Pivô / Cubo Fechado 6/6*, balanço líquido das forças recebidas e detecção de padrões axiais em faces opostas: *Compressão Axial*, *Cabo de Guerra*, *Eixo Sustentado* e *Eixo Transmutativo*).
+4. **Aplicação Web 3D Mobile-First & Enciclopédia (`dist/oraculo-3d.html` / `docs/index.html`):**
+   - **Modo Explorar:** navegação fractal `B1 → B5`, filtros por andar/grupo, comparador de Clima-Raiz e pilha vertical com aspectos e operadores.
+   - **Modo Tiragem:** supercubo `1.800³`, física gravitacional (`G = 100`), dodecaedro de 20 vetores, lançamentos de `6` a `30` nodos (múltiplos de 3), trava automática nos 3 atos (`Passado +50%` → `Presente 0%` → `Futuro -50%/Órbita` → modo livre), **Campo das 6 Faces** por nodo, aba **Constelações** e aba **Síntese** com exportação Markdown.
+   - **Dicionário & Guia em Tela Cheia:** catálogo completo das `557` células, laboratório de **Faces Herdadas**, laboratório interativo **Interações (`A × B`)** e manual integrado.
+
+---
+
+## 7. Próximos Passos
+
+1. **Validação prática do Bloco 4 (provisório `5³ = 125`):** testar leituras reais para confirmar se Enoquiano + Runas/Yggdrasil + Baralho Cigano funcionam bem juntos ou se vale dividir em camadas dedicadas.
+2. **Aprofundamento do laboratório de Faces Herdadas:** permitir também escolher livremente `B3` e `B4` intermediários no Dicionário (além de `B1` e `B2`).

@@ -1,12 +1,20 @@
-// Motor de Constelações Emergentes — Passo a Passo por Alcance Celular + Afinidade Hierárquica
+// Motor de Constelações Emergentes — Passo a Passo por Alcance Celular + 6 Faces Cúbicas + Interação Relacional
 // - Cada nodo recebe um raio de alcance próprio (em células do supercubo 1.800³) derivado do
 //   significado do caminho hierárquico B1 → B2 → B3 → B4 → B5.
-// - A afinidade entre dois caminhos modula o alcance efetivo entre o par.
-// - O limite de ligações por nodo (Sal=1..2, Enxofre=2, Mercúrio=3) constrói constelações
-//   passo-a-passo sem fundir tudo numa única massa.
+// - Cada bloco indivisível possui exatamente 6 faces (+X, -X, +Y, -Y, +Z, -Z): um nodo pode se
+//   conectar a até 6 outros nodos (no máximo 1 vizinho por face) dentro do seu alcance.
+// - Cada elo recebe interação direcional (A → B e B → A: Potencializa, Restringe, Equilibra, Modifica),
+//   e cada nodo recebe seu Campo Composto das 6 Faces (somando todos os pares que incidem sobre ele).
 
 import { getSemanticProfile } from './semantics.js';
 import { computeVectorAspect } from './aspects.js';
+import {
+  FACE_META,
+  computeNodeConstellationField,
+  evaluatePairInteraction,
+  rankFacesBetween,
+  summarizeConstellationDynamics,
+} from './interactions.js';
 
 export const CONSTELLATION_COLORS = [
   '#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#c084fc',
@@ -102,8 +110,8 @@ export function computeNodeReach(resolved) {
     Math.max(185, Math.min(585, base * triaMult + b2Mod + b3Mod + b4Mod + b5Mod + b5CatMod + intMod))
   );
 
-  // Limite passo-a-passo baseado na Tria Prima da célula (Sal=1..2 ponta/âncora, Enxofre=2 vetor, Mercúrio=3 ponte)
-  const maxLinks = p1.tria === 'mercurio' ? 3 : p1.tria === 'enxofre' ? 2 : 2;
+  // Capacidade física do cubo indivisível: até 6 conexões simultâneas (1 por face: ±X, ±Y, ±Z)
+  const maxLinks = 6;
 
   return {
     radius,
@@ -248,8 +256,10 @@ export function buildEmergingConstellations(items) {
   // 2) Ordena passo-a-passo: pares mais próximos / mais fortes primeiro
   candidates.sort((u, v) => (u.dist / u.effectiveReach) - (v.dist / v.effectiveReach));
 
-  // 3) Monta arestas passo-a-passo (Union-Find para controlar tamanho de constelações e evitar bololô)
+  // 3) Monta arestas passo-a-passo respeitando o limite físico de 6 faces por cubo (1 conexão por face)
+  //    e controle de componente (Union-Find) para evitar colapso numa única massa.
   const degree = new Array(n).fill(0);
+  const usedFaces = Array.from({ length: n }, () => new Set());
   const adj = Array.from({ length: n }, () => []);
   const parent = Array.from({ length: n }, (_, i) => i);
   const compSize = new Array(n).fill(1);
@@ -260,29 +270,69 @@ export function buildEmergingConstellations(items) {
     if (degree[cand.a] >= nodeReaches[cand.a].maxLinks) continue;
     if (degree[cand.b] >= nodeReaches[cand.b].maxLinks) continue;
 
+    // Escolhe a face livre de A voltada para B e a face livre de B voltada para A (preferindo faces opostas)
+    const facesA = rankFacesBetween(items[cand.a].pos, items[cand.b].pos);
+    const facesB = rankFacesBetween(items[cand.b].pos, items[cand.a].pos);
+    let chosenFaceA = null;
+    let chosenFaceB = null;
+
+    for (const fa of facesA) {
+      if (usedFaces[cand.a].has(fa.face)) continue;
+      const opp = FACE_META[fa.face].opposite;
+      if (!usedFaces[cand.b].has(opp) && facesB.some(fb => fb.face === opp)) {
+        chosenFaceA = fa.face;
+        chosenFaceB = opp;
+        break;
+      }
+    }
+    if (!chosenFaceA) {
+      chosenFaceA = facesA.find(fa => !usedFaces[cand.a].has(fa.face))?.face || null;
+      chosenFaceB = facesB.find(fb => !usedFaces[cand.b].has(fb.face))?.face || null;
+    }
+    if (!chosenFaceA || !chosenFaceB) continue;
+
     const ra = find(cand.a);
     const rb = find(cand.b);
 
-    // Passo-a-passo: só fecha ciclo/triângulo se afinidade for ressonância forte e muito próxima
+    // Passo-a-passo: dentro da mesma constelação permite fechar ciclos/pivôs (até 6 faces) se próximo
     if (ra === rb) {
-      if (!(cand.affinity.kind === 'ressonancia' && cand.dist <= cand.effectiveReach * 0.62)) {
+      if (!(cand.dist <= cand.effectiveReach * 0.76 || cand.affinity.kind === 'ressonancia')) {
         continue;
       }
     } else {
       // Evita que tudo colapse numa única super-constelação: quanto maior a soma, mais próximos precisam estar
       const mergedSize = compSize[ra] + compSize[rb];
-      if (mergedSize > 6 && cand.dist > cand.effectiveReach * 0.62) continue;
-      if (mergedSize > 9) continue;
+      if (mergedSize > 6 && cand.dist > cand.effectiveReach * 0.65) continue;
+      if (mergedSize > 10) continue;
       parent[rb] = ra;
       compSize[ra] = mergedSize;
     }
 
+    const interaction = evaluatePairInteraction(items[cand.a].resolved, items[cand.b].resolved, {
+      aspect: cand.aspect,
+      faceA: chosenFaceA,
+      faceB: chosenFaceB,
+      mode: 'horizontal',
+    });
+
+    usedFaces[cand.a].add(chosenFaceA);
+    usedFaces[cand.b].add(chosenFaceB);
     degree[cand.a]++;
     degree[cand.b]++;
     adj[cand.a].push(cand.b);
     adj[cand.b].push(cand.a);
-    edges.push(cand);
+    edges.push({
+      ...cand,
+      faceA: chosenFaceA,
+      faceB: chosenFaceB,
+      interaction,
+    });
   }
+
+  // Calcula o Campo Composto das 6 Faces para cada nodo pronto
+  const nodeFields = items.map((it, idx) =>
+    it ? computeNodeConstellationField(idx, items, edges) : null
+  );
 
   // 4) Extrai componentes conexos (Constelações distintas + Nodos Isolados)
   const visited = new Array(n).fill(false);
@@ -323,6 +373,7 @@ export function buildEmergingConstellations(items) {
       const domElem = Object.entries(elemCounts).sort((a, b) => b[1] - a[1])[0][0];
       const domTria = Object.entries(triaCounts).sort((a, b) => b[1] - a[1])[0][0];
       const hasTension = compEdges.some(e => e.affinity.kind === 'tensao');
+      const dynamics = summarizeConstellationDynamics(comp, compEdges, nodeFields);
 
       constellations.push({
         id: cIdx + 1,
@@ -332,7 +383,8 @@ export function buildEmergingConstellations(items) {
         dominantElement: domElem,
         dominantTria: domTria,
         hasTension,
-        summary: `${comp.length} nodos ligados (${compEdges.length} elo${compEdges.length > 1 ? 's' : ''}) · eixo ${domElem} em ${domTria}${hasTension ? ' com ponte de contraste' : ''}.`,
+        dynamics,
+        summary: `${comp.length} nodos ligados (${compEdges.length} elo${compEdges.length > 1 ? 's' : ''}) · ${dynamics.regimeLabel} · eixo ${domElem} em ${domTria}.`,
       });
     } else {
       isolated.push(i);
@@ -348,6 +400,7 @@ export function buildEmergingConstellations(items) {
 
   return {
     nodeReaches,
+    nodeFields,
     edges,
     constellations,
     isolated,

@@ -45,16 +45,20 @@ const state = {
   guideOpen: false,
   guideTab: 'matriz',
 
-  // Dicionário & Faces Herdadas em tela cheia
+  // Dicionário, Faces Herdadas & Interações em tela cheia
   dictOpen: false,
   dict: {
-    tab: 'isoladas', // 'isoladas' | 'faces'
+    tab: 'isoladas', // 'isoladas' | 'faces' | 'interacoes'
     query: '',
     blockFilter: 'all',
     selectedCellId: 'b5_goetia_29', // Astaroth como exemplo inicial de múltiplas faces
     rootId: null,
     b2Id: null,
     anglePreset: 'auto',
+    interAId: 'b2_1_2_2', // Saturno
+    interBId: 'b2_1_1_1', // Marte
+    interAngle: 'quadratura',
+    interFace: 'none',
   },
 
   // Gaveta compartilhada

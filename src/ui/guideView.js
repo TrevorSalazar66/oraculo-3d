@@ -77,11 +77,12 @@ function renderAspectosSection() {
     </div>
 
     <div class="guide-card">
-      <h3>Constelações nos 3 Pontos Temporais</h3>
+      <h3>Constelações de 6 Faces & 4 Operadores Relacionais</h3>
       <ul class="guide-list">
         <li><strong>Alcance próprio (R):</strong> regiões expansivas (Ar, Raio, Mercúrio) conectam-se mais longe; regiões densas (Terra, Sal, Goetia) exigem vizinhança próxima.</li>
-        <li><strong>Constelações distintas:</strong> os elos se formam passo a passo respeitando afinidade e limite de conexões por nodo, evitando colapsar tudo numa massa só.</li>
-        <li><strong>Estrelas Isoladas:</strong> nodos sem vizinhos dentro do alcance atuam como <em>forças autônomas</em> — muitas vezes decisivas na leitura.</li>
+        <li><strong>Até 6 conexões por nodo (6 faces do bloco):</strong> cada bloco cúbico possui 6 faces (<code>+Y/-Y, +X/-X, +Z/-Z</code>), abrigando no máximo 1 vizinho conectado por face. Quando múltiplos pares incidem sobre o mesmo nodo, forma-se um <em>Campo Relacional Composto</em> (Ponta, Ponte, Pivô ou Cubo Fechado 6/6) com detecção de pinças e eixos opostos.</li>
+        <li><strong>4 Operadores de Interação entre Signos:</strong> cada encontro (horizontal, vertical <code>B1→B5</code> ou temporal) avalia quando signos se <strong>Potencializam (▲)</strong>, <strong>Restringem (■)</strong>, <strong>Equilibram (⚖)</strong> ou <strong>Modificam (◈)</strong> — incluindo relações assimétricas e alerta não-moral de saturação.</li>
+        <li><strong>Estrelas Isoladas:</strong> nodos com 0/6 faces conectadas atuam como <em>forças autônomas</em> — muitas vezes decisivas na leitura.</li>
       </ul>
     </div>
   `;

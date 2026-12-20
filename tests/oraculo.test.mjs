@@ -27,6 +27,12 @@ import {
   classifyAngleAspect,
   computeVectorAspect,
 } from '../src/engine/aspects.js';
+import {
+  computeNodeConstellationField,
+  evaluateDirectedInteraction,
+  evaluatePairInteraction,
+  evaluateTemporalArc,
+} from '../src/engine/interactions.js';
 
 test('Catálogo completo: 5 camadas cúbicas perfeitas totalizando 557 entradas', () => {
   assert.equal(BLOCKS.length, 5);
@@ -217,4 +223,102 @@ test('Dicionário & Faces Herdadas: mesma célula sob terrenos distintos gera fa
 
   assert.notEqual(faceFogo.layeredNarrative, faceTerra.layeredNarrative);
   assert.notEqual(faceFogo.chemistry.kind, faceEter.chemistry.kind);
+  assert.ok(faceFogo.verticalInteraction && faceFogo.stack[4].interaction);
+});
+
+test('Motor de Interações Relacionais: 4 operadores, assimetria A→B vs B→A e rede de até 6 faces por nodo', () => {
+  const saturno = BLOCKS[1].cells.find(c => c.name === 'Saturno');
+  const marte = BLOCKS[1].cells.find(c => c.name === 'Marte');
+  const sol = BLOCKS[1].cells.find(c => c.name === 'Sol');
+  const jupiter = BLOCKS[1].cells.find(c => c.name === 'Júpiter');
+  const venus = BLOCKS[1].cells.find(c => c.name === 'Vênus');
+  const plutao = BLOCKS[1].cells.find(c => c.name === 'Plutão');
+  assert.ok(saturno && marte && sol && jupiter && venus && plutao);
+
+  // Assimetria: Saturno (Terra·Sal·Estrutura) restringe Marte (Fogo·Enxofre·Impulso), mas Marte modifica/pressiona Saturno
+  const satMarte = evaluatePairInteraction(
+    { cell: saturno, level: 2 },
+    { cell: marte, level: 2 },
+    { aspect: classifyAngleAspect(90) }
+  );
+  assert.equal(satMarte.aToB.op, 'restringe');
+  assert.equal(satMarte.bToA.op, 'modifica');
+  assert.equal(satMarte.symmetric, false);
+
+  // Potencialização (Sol + Júpiter em Trígono)
+  const solJup = evaluateDirectedInteraction(
+    { cell: sol, level: 2 },
+    { cell: jupiter, level: 2 },
+    { aspect: classifyAngleAspect(120) }
+  );
+  assert.equal(solJup.op, 'potencializa');
+
+  // Saturação não-moral (Marte + Marte em Conjunção 0°)
+  const marteSat = evaluateDirectedInteraction(
+    { cell: marte, level: 2, intensity: 85 },
+    { cell: marte, level: 2, intensity: 85 },
+    { aspect: classifyAngleAspect(0) }
+  );
+  assert.equal(marteSat.op, 'potencializa');
+  assert.equal(marteSat.saturated, true);
+
+  // Equilíbrio (Vênus mediando Marte em Sextil 60°)
+  const venMarte = evaluateDirectedInteraction(
+    { cell: venus, level: 2 },
+    { cell: marte, level: 2 },
+    { aspect: classifyAngleAspect(60) }
+  );
+  assert.equal(venMarte.op, 'equilibra');
+
+  // Modificação (Plutão transformando Vênus em Quincúncio 150°)
+  const pluVenus = evaluateDirectedInteraction(
+    { cell: plutao, level: 2 },
+    { cell: venus, level: 2 },
+    { aspect: classifyAngleAspect(150) }
+  );
+  assert.equal(pluVenus.op, 'modifica');
+
+  // Teste geométrico de 6 faces: um nodo central cercado por 6 vizinhos exatos em ±X, ±Y, ±Z conecta-se a todos os 6 (Cubo Fechado 6/6)
+  const centerRes = resolveNormalizedPoint(0.5, 0.5, 0.5);
+  const offset = 150;
+  const ringItems = [
+    { index: 0, pos: { x: 0, y: 0, z: 0 }, resolved: centerRes },
+    { index: 1, pos: { x: offset, y: 0, z: 0 }, resolved: resolveNormalizedPoint(0.62, 0.5, 0.5) },
+    { index: 2, pos: { x: -offset, y: 0, z: 0 }, resolved: resolveNormalizedPoint(0.38, 0.5, 0.5) },
+    { index: 3, pos: { x: 0, y: offset, z: 0 }, resolved: resolveNormalizedPoint(0.5, 0.62, 0.5) },
+    { index: 4, pos: { x: 0, y: -offset, z: 0 }, resolved: resolveNormalizedPoint(0.5, 0.38, 0.5) },
+    { index: 5, pos: { x: 0, y: 0, z: offset }, resolved: resolveNormalizedPoint(0.5, 0.5, 0.62) },
+    { index: 6, pos: { x: 0, y: 0, z: -offset }, resolved: resolveNormalizedPoint(0.5, 0.5, 0.38) },
+  ];
+  const g6 = buildEmergingConstellations(ringItems);
+  const hubField = g6.nodeFields[0];
+  assert.equal(hubField.occupiedCount, 6, 'Nodo central cercado nas 6 faces deve conectar exatamente 6/6 faces');
+  assert.equal(hubField.freeCount, 0);
+  assert.equal(hubField.axialPatterns.length, 3, 'Todas as 3 duplas de faces opostas devem ser detectadas');
+  assert.ok(g6.constellations[0].dynamics.summary.length > 10);
+
+  // Nenhum nodo em simulação real excede 6 faces nem ocupa a mesma face duas vezes
+  const sim = createCastSimulation(30);
+  for (let i = 0; i < 900 && !sim.stagePaused; i++) stepCastSimulation(sim, 1 / 30);
+  const pastItems = sim.nodes.map(n => ({ index: n.index, pos: n.past.pos, resolved: n.past.resolved }));
+  const g30 = buildEmergingConstellations(pastItems);
+  for (const field of g30.nodeFields) {
+    assert.ok(field.occupiedCount <= 6);
+  }
+  const seenFacePerNode = new Set();
+  for (const e of g30.edges) {
+    assert.ok(e.faceA && e.faceB && e.interaction);
+    const ka = `${e.a}:${e.faceA}`;
+    const kb = `${e.b}:${e.faceB}`;
+    assert.ok(!seenFacePerNode.has(ka), `Face duplicada no nodo ${ka}`);
+    assert.ok(!seenFacePerNode.has(kb), `Face duplicada no nodo ${kb}`);
+    seenFacePerNode.add(ka);
+    seenFacePerNode.add(kb);
+  }
+
+  // Arco temporal Passado -> Presente
+  assert.equal(advanceCastStage(sim), 'to_present');
+  for (let i = 0; i < 900 && !sim.stagePaused; i++) stepCastSimulation(sim, 1 / 30);
+  const arc = evaluateTemporalArc(sim.nodes[0]);
+  assert.ok(arc.pastToPresent && ['potencializa', 'restringe', 'equilibra', 'modifica'].includes(arc.pastToPresent.op));
 });

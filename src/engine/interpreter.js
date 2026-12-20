@@ -5,6 +5,10 @@ import {
   computeVectorAspect,
   summarizePathAspects,
 } from './aspects.js';
+import {
+  evaluateDirectedInteraction,
+  summarizeVerticalInteractions,
+} from './interactions.js';
 
 const LAYER_ROLES = [
   'Clima-Raiz (B1)',
@@ -174,10 +178,20 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
   });
 
   const stepAspects = [];
+  const stepInteractions = [];
   for (let i = 1; i < chain.length; i++) {
-    stepAspects.push(computeVectorAspect(layerVecs[i - 1], layerVecs[i]));
+    const asp = computeVectorAspect(layerVecs[i - 1], layerVecs[i]);
+    stepAspects.push(asp);
+    stepInteractions.push(
+      evaluateDirectedInteraction(
+        { cell: chain[i - 1], level: i, intensity: intensities ? intensities[i - 1] : null },
+        { cell: chain[i], level: i + 1, intensity: intensities ? intensities[i] : null },
+        { aspect: asp, mode: 'vertical' }
+      )
+    );
   }
   const angularPolarity = summarizePathAspects(stepAspects);
+  const verticalInteraction = summarizeVerticalInteractions(stepInteractions);
 
   const instanceTotal = INSTANCE_COUNTS[levelIndex];
   const instanceLabel =
@@ -203,6 +217,7 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
         summary: `Este é um dos 27 climas-raiz da matriz. Tudo o que existe nos 216.000.000 de subcubos abaixo dele (de B2 até B5) herda esta atmosfera de ${curProfile.elementLabel} em regime de ${curProfile.triaShort}.`,
       },
       angularPolarity,
+      verticalInteraction,
       layeredNarrative: `Como camada de base, ${currentCell.name} define o terreno e a temperatura energética para todos os blocos internos (64 motores de B2, 125 códigos de B3, 125 oráculos de B4 e 216 entidades de B5 que existem exclusivamente sob este endereço).`,
       specialNuance: null,
       possibilities: {
@@ -218,6 +233,7 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
           profile: curProfile,
           intensity: intensities ? intensities[0] : null,
           aspect: null,
+          interaction: null,
           effect: `Define a atmosfera-raiz de ${curProfile.elementLabel} em ${curProfile.triaShort}.`,
         },
       ],
@@ -249,8 +265,11 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
   const aspectClause = lastAspect
     ? ` Geometricamente, entra em ${lastAspect.name} (${lastAspect.angle}°, ${lastAspect.role.toLowerCase()}) em relação à camada superior (${parentCell.name}), resultando em polaridade global de ${angularPolarity.polarityLabel}.`
     : '';
+  const verticalClause = verticalInteraction?.lastStep
+    ? ` Na cadeia de signos, ${verticalInteraction.lastStep.summary}`
+    : '';
 
-  const layeredNarrative = `Aqui, o signo puro "${currentCell.name}" não opera isolado — ele existe especificamente dentro da instância gerada pelo clima-raiz "${rootCell.name}" (${rootProfile.elementLabel} · ${rootProfile.triaShort})${bridgeText}. Na prática, o campo de ${rootProfile.domainLabel.toLowerCase()} e o filtro de ${parentCell.name} moldam como ${currentCell.name} se manifesta: direcionando sua essência (${curProfile.domainLabel.toLowerCase()}) sob um regime de ${rootProfile.triaShort}.${aspectClause}`;
+  const layeredNarrative = `Aqui, o signo puro "${currentCell.name}" não opera isolado — ele existe especificamente dentro da instância gerada pelo clima-raiz "${rootCell.name}" (${rootProfile.elementLabel} · ${rootProfile.triaShort})${bridgeText}. Na prática, o campo de ${rootProfile.domainLabel.toLowerCase()} e o filtro de ${parentCell.name} moldam como ${currentCell.name} se manifesta: direcionando sua essência (${curProfile.domainLabel.toLowerCase()}) sob um regime de ${rootProfile.triaShort}.${aspectClause}${verticalClause}`;
 
   // 3 Possibilidades concretas de interpretação
   const parentClause =
@@ -267,8 +286,10 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
   const stack = chain.map((cell, i) => {
     const p = profiles[i];
     const asp = i > 0 ? stepAspects[i - 1] : null;
+    const inter = i > 0 ? stepInteractions[i - 1] : null;
     let effect = '';
     if (i === 0) effect = `Atmosfera global: ${p.elementLabel} em regime ${p.triaShort}.`;
+    else if (inter) effect = inter.summary;
     else if (i === 1) effect = `Motor de ação/psique: move a energia via ${p.domainLabel.toLowerCase()}.`;
     else if (i === 2) effect = `Estrutura hermética: dá contorno arquetípico (${p.elementLabel}).`;
     else if (i === 3) effect = `Sinal oracular direto: traduz o processo em imagem/evento concreto.`;
@@ -281,6 +302,7 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
       profile: p,
       intensity: intensities ? intensities[i] : null,
       aspect: asp,
+      interaction: inter,
       effect,
     };
   });
@@ -296,6 +318,7 @@ export function interpretPath(chain, intensities = null, localVecs = null) {
     },
     chemistry,
     angularPolarity,
+    verticalInteraction,
     layeredNarrative,
     specialNuance,
     possibilities: { flow, tension, action },

@@ -3,6 +3,7 @@
 import { CORE_GRAVITY, NODE_COUNT_OPTIONS } from '../engine/physics.js';
 import { buildEmergingConstellations, computeNodeReach } from '../engine/constellation.js';
 import { interpretConstellation, interpretPath } from '../engine/interpreter.js';
+import { FACE_META, FACE_ORDER, evaluateTemporalArc } from '../engine/interactions.js';
 import { NODE_DOT_COLORS, escapeHtml } from './utils.js';
 
 function getMilestoneForSlot(node, slot) {
@@ -36,12 +37,16 @@ function buildCastNodeReadingHtml(res, slotTitle, triggerNote) {
   const layersHtml = res.layers
     .map((l, idx) => {
       const asp = interp.stack[idx]?.aspect;
+      const inter = interp.stack[idx]?.interaction;
       const aspBadge = asp
         ? `<span style="font-size:9.5px;color:${asp.color};margin-left:4px;white-space:nowrap" title="${escapeHtml(asp.role)}">${asp.symbol} ${asp.angle}°</span>`
         : '';
+      const opBadge = inter
+        ? `<span class="op-pill" style="color:${inter.color};border-color:${inter.color}55" title="${escapeHtml(inter.summary)}">${inter.symbol} ${escapeHtml(inter.shortLabel)}</span>`
+        : '';
       return `<div class="layer-row">
         <span class="layer-lvl">B${l.level}</span>
-        <span class="layer-name">${escapeHtml(l.cell.name)}${aspBadge}</span>
+        <span class="layer-name">${escapeHtml(l.cell.name)}${aspBadge}${opBadge}</span>
         <span class="layer-pct">${l.intensity}%</span>
         <div class="intensity-track">
           <div class="intensity-fill" style="width:${l.intensity}%;background:${l.cell.color}"></div>
@@ -94,6 +99,7 @@ function buildTemporalArcHtml(node) {
   if (!node.past && !node.present && !node.future) {
     return `<div class="temporal-arc">Acompanhando o lançamento do nodo — os 3 blocos temporais (<strong>+50% Passado</strong>, <strong>0% Presente</strong> e <strong>-50% / Órbita Futuro</strong>) acenderão automaticamente à medida que a força original se transforma.</div>`;
   }
+  const arc = evaluateTemporalArc(node);
   const pTxt = node.past
     ? `<strong>Origem (+50%):</strong> ${escapeHtml(node.past.resolved.layers[0].cell.shortName)} › ${escapeHtml(node.past.resolved.layers[4].cell.name)}`
     : '<strong>Origem (+50%):</strong> aguardando...';
@@ -104,11 +110,68 @@ function buildTemporalArcHtml(node) {
     ? `<strong>Consequência (${escapeHtml(node.future.triggerLabel)}):</strong> ${escapeHtml(node.future.resolved.layers[0].cell.shortName)} › ${escapeHtml(node.future.resolved.layers[4].cell.name)}`
     : '<strong>Consequência (-50% / Órbita):</strong> em deriva gravitacional...';
 
+  const arcOps = [];
+  if (arc.pastToPresent) {
+    const it = arc.pastToPresent;
+    arcOps.push(`<div class="arc-op-line"><span class="op-pill" style="color:${it.color};border-color:${it.color}55">${it.symbol} Origem ${escapeHtml(it.verb)} Atual</span> ${escapeHtml(it.summary)}</div>`);
+  }
+  if (arc.presentToFuture) {
+    const it = arc.presentToFuture;
+    arcOps.push(`<div class="arc-op-line"><span class="op-pill" style="color:${it.color};border-color:${it.color}55">${it.symbol} Atual ${escapeHtml(it.verb)} Futuro</span> ${escapeHtml(it.summary)}</div>`);
+  }
+
   return `<div class="temporal-arc">
     ${pTxt}<br/>
     ${prTxt}<br/>
     ${fTxt}
+    ${arcOps.length > 0 ? `<div class="arc-op-box">${arcOps.join('')}</div>` : ''}
   </div>`;
+}
+
+function buildNodeSixFacesCard(field) {
+  if (!field) return '';
+  const slotsHtml = FACE_ORDER.map((faceId) => {
+    const link = field.faceSlots[faceId];
+    const fMeta = FACE_META[faceId];
+    if (!link) {
+      return `<div class="face-slot empty">
+        <span class="face-slot-id">${faceId}</span>
+        <span class="face-slot-free">Face livre</span>
+      </div>`;
+    }
+    const inc = link.incoming;
+    const out = link.outgoing;
+    return `<button class="face-slot occupied" data-jumpface="${link.neighborIndex}" style="border-color:${inc ? inc.color : '#38bdf8'}66">
+      <div class="face-slot-top">
+        <span class="face-slot-id">${faceId}</span>
+        <span class="face-slot-nb">N#${link.neighborIndex + 1}</span>
+      </div>
+      <div class="face-slot-name">${escapeHtml(link.neighborName)}</div>
+      ${inc ? `<div class="face-slot-op" style="color:${inc.color}">${inc.symbol} ${escapeHtml(inc.shortLabel)} este</div>` : ''}
+      ${out ? `<div class="face-slot-out" style="color:#94a3b8">↪ ${out.symbol} ${escapeHtml(out.verb)} N#${link.neighborIndex + 1}</div>` : ''}
+    </button>`;
+  }).join('');
+
+  const axialHtml = field.axialPatterns.length > 0
+    ? `<div class="axial-alerts">
+        ${field.axialPatterns.map(a => `<div class="axial-alert axial-${a.kind}"><strong>${escapeHtml(a.label)}:</strong> ${escapeHtml(a.detail)}</div>`).join('')}
+      </div>`
+    : '';
+
+  return `
+    <div class="section-card" style="border-left:3px solid ${field.netState.color}">
+      <div class="section-head">
+        <span class="section-title">Campo das 6 Faces (${field.occupiedCount}/6 ocupadas)</span>
+        <span class="chem-badge" style="background:${field.netState.color}">${escapeHtml(field.netState.label)}</span>
+      </div>
+      <div style="font-size:11px;color:#93c5fd;margin-bottom:6px">
+        <strong>${escapeHtml(field.role)}</strong> · Recebe: ${field.countsIn.potencializa}▲ · ${field.countsIn.restringe}■ · ${field.countsIn.equilibra}⚖ · ${field.countsIn.modifica}◈
+      </div>
+      <p class="section-body" style="font-size:11.5px;margin-bottom:8px">${escapeHtml(field.netState.summary)}</p>
+      <div class="six-faces-grid">${slotsHtml}</div>
+      ${axialHtml}
+    </div>
+  `;
 }
 
 export function updateCastLiveUI(ctx) {
@@ -215,11 +278,12 @@ export function renderCastNodeTab(ctx) {
 
   const nodeReach = computeNodeReach(resolved);
   const graph = state.lastConstellationGraph;
+  const nodeField = graph && graph.nodeFields ? graph.nodeFields[node.index] : null;
   const groupIdx = graph ? graph.nodeGroupMap[node.index] : -1;
   const groupLabel =
     groupIdx >= 0 && graph && graph.constellations[groupIdx]
-      ? `Constelação #${graph.constellations[groupIdx].id} (${graph.constellations[groupIdx].nodes.length} nodos)`
-      : 'Estrela Isolada';
+      ? `Constelação #${graph.constellations[groupIdx].id} (${graph.constellations[groupIdx].nodes.length} nodos · ${nodeField ? `${nodeField.occupiedCount}/6 faces` : ''})`
+      : 'Estrela Isolada (0/6 faces)';
 
   const slotMeta = {
     past: {
@@ -301,8 +365,8 @@ export function renderCastNodeTab(ctx) {
         <div class="tel-v" id="live-face">${escapeHtml(node.currentFace.id)} (${node.currentNudge.toFixed(2)})</div>
       </div>
       <div class="tel-box">
-        <div class="tel-k">Alcance Celular</div>
-        <div class="tel-v">R ${nodeReach.radius} · ≤${nodeReach.maxLinks} elos</div>
+        <div class="tel-k">Alcance · Faces</div>
+        <div class="tel-v">R ${nodeReach.radius} · ${nodeField ? nodeField.occupiedCount : 0}/6 faces</div>
       </div>
       <div class="tel-box" style="grid-column: span 2">
         <div class="tel-k">Vínculo Atual</div>
@@ -314,6 +378,8 @@ export function renderCastNodeTab(ctx) {
       </div>
     </div>
 
+    ${buildNodeSixFacesCard(nodeField)}
+
     <div id="live-reading-container">
       ${buildCastNodeReadingHtml(resolved, isPending ? `${slotMeta.title} (ao vivo)` : slotMeta.title, slotMeta.note)}
     </div>
@@ -324,9 +390,9 @@ export function renderCastNodeTab(ctx) {
     </div>
   `;
 
-  dom.sheetContent.querySelectorAll('[data-cnode]').forEach((btn) => {
+  dom.sheetContent.querySelectorAll('[data-cnode], [data-jumpface]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.selectedCastNodeIdx = Number(btn.dataset.cnode);
+      state.selectedCastNodeIdx = Number(btn.dataset.cnode ?? btn.dataset.jumpface);
       scene3d.highlightCastNode(state.selectedCastNodeIdx);
       renderCastNodeTab(ctx);
     });
@@ -413,9 +479,11 @@ export function renderCastConstellationTab(ctx) {
             const membersHtml = c.nodes
               .map((nIdx) => {
                 const it = items[nIdx];
-                const r = graph.nodeReaches[nIdx].radius;
+                const f = graph.nodeFields?.[nIdx];
+                const facesTag = f ? `${f.occupiedCount}/6f` : '';
+                const hubMark = c.dynamics && c.dynamics.hubNodeIndex === nIdx && f && f.occupiedCount >= 2 ? '★ ' : '';
                 return `<button class="member-chip" data-jumpnode="${nIdx}">
-                  N#${nIdx + 1} · ${escapeHtml(it.resolved.layers[0].cell.shortName)} › ${escapeHtml(it.resolved.layers[4].cell.shortName)} <span style="color:#94a3b8;font-weight:600">(R${r})</span>
+                  ${hubMark}N#${nIdx + 1} · ${escapeHtml(it.resolved.layers[0].cell.shortName)} › ${escapeHtml(it.resolved.layers[4].cell.shortName)} <span style="color:#94a3b8;font-weight:600">(${facesTag})</span>
                 </button>`;
               })
               .join('');
@@ -423,27 +491,42 @@ export function renderCastConstellationTab(ctx) {
             const edgesHtml = c.edges
               .map((e) => {
                 const aspTxt = e.aspect
-                  ? `<span style="color:${e.aspect.color};font-weight:700">${e.aspect.symbol} ${e.aspect.angle}° ${escapeHtml(e.aspect.name)}</span> · `
+                  ? `<span style="color:${e.aspect.color};font-weight:700">${e.aspect.symbol} ${e.aspect.angle}°</span> · `
                   : '';
-                return `<div class="edge-row">
-                  <span><strong>N#${e.a + 1} ↔ N#${e.b + 1}</strong> · ${aspTxt}d=${e.dist} · ${escapeHtml(e.affinity.reason)}</span>
-                  <span class="edge-kind edge-${e.affinity.kind}">${escapeHtml(e.affinity.kind)}</span>
+                const inter = e.interaction;
+                const facesTag = e.faceA && e.faceB ? `<span class="face-pair-tag">${e.faceA}↔${e.faceB}</span>` : '';
+                const opBadges = inter
+                  ? inter.symmetric
+                    ? `<span class="op-pill" style="color:${inter.aToB.color};border-color:${inter.aToB.color}55">${inter.aToB.symbol} ${escapeHtml(inter.aToB.shortLabel)} mútuo</span>`
+                    : `<span class="op-pill" style="color:${inter.aToB.color};border-color:${inter.aToB.color}55">N#${e.a + 1} ${inter.aToB.symbol} ${escapeHtml(inter.aToB.verb)}</span><span class="op-pill" style="color:${inter.bToA.color};border-color:${inter.bToA.color}55">N#${e.b + 1} ${inter.bToA.symbol} ${escapeHtml(inter.bToA.verb)}</span>`
+                  : `<span class="edge-kind edge-${e.affinity.kind}">${escapeHtml(e.affinity.kind)}</span>`;
+                const pairNote = inter
+                  ? `<div class="edge-inter-note">${escapeHtml(inter.pairSummary)}</div>`
+                  : '';
+                return `<div class="edge-card">
+                  <div class="edge-row">
+                    <span><strong>N#${e.a + 1} ↔ N#${e.b + 1}</strong> ${facesTag} · ${aspTxt}d=${e.dist}</span>
+                    <span class="edge-ops-wrap">${opBadges}</span>
+                  </div>
+                  ${pairNote}
                 </div>`;
               })
               .join('');
 
             const memberResList = c.nodes.map(i => items[i].resolved);
             const cInterp = interpretConstellation(memberResList);
+            const dyn = c.dynamics;
 
             return `<div class="const-group-card" style="border-left:3px solid ${c.color}">
               <div class="const-group-head">
                 <span class="const-group-title">
                   <span class="const-color-bar" style="background:${c.color}"></span>
-                  Constelação #${c.id} (${c.nodes.length} nodos)
+                  Constelação #${c.id} (${c.nodes.length} nodos · ${c.edges.length} elo${c.edges.length > 1 ? 's' : ''})
                 </span>
-                <span class="tag" style="padding:2px 7px;font-size:10px">${escapeHtml(c.dominantElement)} · ${escapeHtml(c.dominantTria)}</span>
+                ${dyn ? `<span class="chem-badge" style="background:${dyn.regimeColor}">${escapeHtml(dyn.regimeLabel)}</span>` : `<span class="tag" style="padding:2px 7px;font-size:10px">${escapeHtml(c.dominantElement)} · ${escapeHtml(c.dominantTria)}</span>`}
               </div>
-              <p class="section-body" style="font-size:11.5px;color:#cbd5e1">${escapeHtml(cInterp.overview)}</p>
+              ${dyn ? `<p class="section-body" style="font-size:11.5px;color:#e2e8f0;margin-bottom:4px">${escapeHtml(dyn.summary)}</p>` : ''}
+              <p class="section-body" style="font-size:11px;color:#94a3b8">${escapeHtml(cInterp.overview)}</p>
               <div class="member-chips">${membersHtml}</div>
               <div class="edge-list">${edgesHtml}</div>
             </div>`;
@@ -577,19 +660,33 @@ function buildReadingExportText(sim, question, sPast, sPres, sFut) {
     lines.push(`Constelações: ${data.graph.constellations.length} · Elos: ${data.graph.edges.length} · Isoladas: ${data.graph.isolated.length}`);
     for (const c of data.graph.constellations) {
       const members = c.nodes
-        .map(idx => `N#${idx + 1} (${data.items[idx].resolved.layers[0].cell.shortName} › ${data.items[idx].resolved.layers[4].cell.name})`)
+        .map(idx => {
+          const f = data.graph.nodeFields?.[idx];
+          return `N#${idx + 1} (${data.items[idx].resolved.layers[0].cell.shortName} › ${data.items[idx].resolved.layers[4].cell.name}${f ? `, ${f.occupiedCount}/6f` : ''})`;
+        })
         .join(', ');
-      lines.push(`- Constelação #${c.id} [${c.dominantElement} · ${c.dominantTria}]: ${members}`);
+      lines.push(`- Constelação #${c.id} [${c.dynamics ? c.dynamics.regimeLabel : c.dominantElement}]: ${members}`);
+      if (c.dynamics) lines.push(`  - Dinâmica: ${c.dynamics.summary}`);
+      for (const e of c.edges) {
+        if (e.interaction) {
+          lines.push(`  - Elo N#${e.a + 1} (${e.faceA}) ↔ N#${e.b + 1} (${e.faceB}): ${e.interaction.pairHeadline}`);
+        }
+      }
     }
     lines.push('');
   }
 
-  lines.push('## Nodos (Arco Completo)');
+  lines.push('## Nodos (Arco Completo & Interações Temporais)');
   for (const n of sim.nodes) {
     const p = n.past ? `${n.past.resolved.layers[0].cell.shortName} › ${n.past.resolved.layers[4].cell.name}` : '—';
     const pr = n.present ? `${n.present.resolved.layers[0].cell.shortName} › ${n.present.resolved.layers[4].cell.name}` : '—';
     const f = n.future ? `${n.future.resolved.layers[0].cell.shortName} › ${n.future.resolved.layers[4].cell.name} (${n.future.triggerLabel})` : '—';
-    lines.push(`- N#${n.index + 1} (F₀=${n.initialForce}): Passado [${p}] → Presente [${pr}] → Futuro [${f}]`);
+    const arc = evaluateTemporalArc(n);
+    const arcTag = [
+      arc.pastToPresent ? `Origem ${arc.pastToPresent.verb} Atual` : null,
+      arc.presentToFuture ? `Atual ${arc.presentToFuture.verb} Futuro` : null,
+    ].filter(Boolean).join(' · ');
+    lines.push(`- N#${n.index + 1} (F₀=${n.initialForce}): Passado [${p}] → Presente [${pr}] → Futuro [${f}]${arcTag ? ` | ${arcTag}` : ''}`);
   }
 
   return lines.join('\n');
@@ -617,15 +714,25 @@ export function renderCastSynthesisTab(ctx) {
         <p class="section-body" style="color:#94a3b8;font-size:11.5px">Aguardando a simulação atingir este marco.</p>
       </div>`;
     }
+    const opSummary = { potencializa: 0, restringe: 0, equilibra: 0, modifica: 0 };
+    for (const e of data.graph.edges) {
+      if (!e.interaction) continue;
+      opSummary[e.interaction.aToB.op]++;
+      opSummary[e.interaction.bToA.op]++;
+    }
+    const maxFaces = data.graph.nodeFields
+      ? Math.max(0, ...data.graph.nodeFields.filter(Boolean).map(f => f.occupiedCount))
+      : 0;
     return `<div class="section-card" style="border-left:3px solid ${badgeColor}">
       <div class="section-head">
         <span class="section-title">${title} (${data.readyCount}/${data.total})</span>
         <span class="chem-badge" style="background:${badgeColor}">${escapeHtml(data.polLabel)}</span>
       </div>
       <p class="section-body" style="margin-bottom:5px">${escapeHtml(data.overview ? data.overview.overview : '')}</p>
-      <div style="font-size:11px;color:#94a3b8">
-        ${data.graph.constellations.length} constelação(ões) · ${data.graph.edges.length} elo(s) · ${data.graph.isolated.length} estrela(s) isolada(s)
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:3px">
+        ${data.graph.constellations.length} constelação(ões) · ${data.graph.edges.length} elo(s) · ${data.graph.isolated.length} isolada(s) · pico ${maxFaces}/6 faces
       </div>
+      ${data.graph.edges.length > 0 ? `<div style="font-size:11px;color:#cbd5e1">Interações em rede: ${opSummary.potencializa}▲ Potencializa · ${opSummary.restringe}■ Restringe · ${opSummary.equilibra}⚖ Equilibra · ${opSummary.modifica}◈ Modifica</div>` : ''}
     </div>`;
   };
 

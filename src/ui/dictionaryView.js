@@ -3,10 +3,38 @@
 // 2) Faces Herdadas (mostra automaticamente como qualquer célula muda de face conforme o caminho B1 -> B5 e o ângulo 3D)
 
 import { BLOCKS, getCellAt, searchAllCatalog } from '../data/index.js';
-import { ASPECT_DEFS } from '../engine/aspects.js';
+import { ASPECT_DEFS, classifyAngleAspect } from '../engine/aspects.js';
 import { getSemanticProfile } from '../engine/semantics.js';
 import { interpretPath } from '../engine/interpreter.js';
+import { FACE_META, INTERACTION_OPS, evaluatePairInteraction } from '../engine/interactions.js';
 import { escapeHtml } from './utils.js';
+
+const INTERACTION_PRESETS = [
+  { label: 'Saturno × Marte', a: 'b2_1_2_2', b: 'b2_1_1_1', angle: 'quadratura' },
+  { label: 'Vênus × Plutão', a: 'b2_2_1_2', b: 'b2_0_2_1', angle: 'quincuncio' },
+  { label: 'Sol × Júpiter', a: 'b2_2_1_1', b: 'b2_1_2_1', angle: 'trigono' },
+  { label: 'Oxum × Ogum', a: 'b5_panteoafrobrasileiro_7', b: 'b5_panteoafrobrasileiro_3', angle: 'sextil' },
+];
+
+const INTERACTION_ANGLE_OPTIONS = [
+  { id: 'none', label: 'Sem ângulo fixo (Signo × Signo puro)', deg: null },
+  { id: 'conjuncao', label: '☌ 0° Conjunção (Fusão / Saturação)', deg: 0 },
+  { id: 'sextil', label: '⚹ 60° Sextil (Via Aberta / Mediação)', deg: 60 },
+  { id: 'quadratura', label: '□ 90° Quadratura (Atrito / Prova)', deg: 90 },
+  { id: 'trigono', label: '△ 120° Trígono (Fluxo / Ressonância)', deg: 120 },
+  { id: 'quincuncio', label: '⚻ 150° Quincúncio (Desvio / Ajuste)', deg: 150 },
+  { id: 'oposicao', label: '☍ 180° Oposição (Polarização / Freio)', deg: 180 },
+];
+
+const INTERACTION_FACE_OPTIONS = [
+  { id: 'none', label: 'Sem face fixa (Neutro)' },
+  { id: '+Y', label: 'Face +Y Topo (Enxofre) ↔ -Y Base (Sal)' },
+  { id: '-Y', label: 'Face -Y Base (Sal) ↔ +Y Topo (Enxofre)' },
+  { id: '+X', label: 'Face +X Leste (Ar) ↔ -X Oeste (Forja)' },
+  { id: '-X', label: 'Face -X Oeste (Forja) ↔ +X Leste (Ar)' },
+  { id: '+Z', label: 'Face +Z Sul (Água) ↔ -Z Norte (Fogo)' },
+  { id: '-Z', label: 'Face -Z Norte (Fogo) ↔ +Z Sul (Água)' },
+];
 
 // 6 terrenos-raiz arquetípicos de B1 para a galeria automática de faces herdadas
 const SHOWCASE_ROOTS = [
@@ -252,6 +280,22 @@ function renderInheritedFacesTab(dictState) {
         <p class="section-body" style="margin-bottom:6px">${escapeHtml(interp.layeredNarrative)}</p>
         <p class="section-body" style="color:#cbd5e1;font-size:12px;margin-bottom:6px">${escapeHtml(ang.summary)}</p>
         ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
+        ${selLvl > 0 ? `
+          <div class="stack-card" style="margin-top:8px">
+            ${interp.stack.map((item) => {
+              const opBadge = item.interaction
+                ? `<span class="op-pill" style="color:${item.interaction.color};border-color:${item.interaction.color}55">${item.interaction.symbol} ${escapeHtml(item.interaction.shortLabel)}</span>`
+                : '';
+              return `<div class="stack-row">
+                <div class="stack-top">
+                  <span>B${item.level} · ${escapeHtml(item.cell.name)} ${opBadge}</span>
+                  <span style="color:#94a3b8;font-size:10px">${escapeHtml(item.profile.elementLabel)} · ${escapeHtml(item.profile.triaShort)}</span>
+                </div>
+                <div class="stack-effect">${escapeHtml(item.effect)}</div>
+              </div>`;
+            }).join('')}
+          </div>
+        ` : ''}
         <div class="poss-list" style="margin-top:8px">
           <div class="poss-item flow"><span class="poss-label">Em Fluxo</span>${escapeHtml(interp.possibilities.flow)}</div>
           <div class="poss-item tension"><span class="poss-label">Em Detrimento / Sombra</span>${escapeHtml(interp.possibilities.tension)}</div>
@@ -268,24 +312,155 @@ function renderInheritedFacesTab(dictState) {
   `;
 }
 
+function buildAllCellsOptGroups(selectedId) {
+  return BLOCKS.map((block) => {
+    const opts = block.cells
+      .map(
+        (c) =>
+          `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>B${block.level} · ${escapeHtml(c.name)} (${escapeHtml(c.category)})</option>`
+      )
+      .join('');
+    return `<optgroup label="Bloco ${block.level} · ${escapeHtml(block.shortTitle)} (${block.cells.length})">${opts}</optgroup>`;
+  }).join('');
+}
+
+function renderDirectedCard(title, actorName, targetName, dir) {
+  const opOrder = ['potencializa', 'restringe', 'equilibra', 'modifica'];
+  const maxScore = Math.max(2.5, ...Object.values(dir.scores));
+  const barsHtml = opOrder
+    .map((key) => {
+      const meta = INTERACTION_OPS[key];
+      const val = dir.scores[key] || 0;
+      const pct = Math.min(100, Math.round((val / maxScore) * 100));
+      return `<div class="score-bar-row">
+        <span class="score-bar-lbl" style="color:${meta.color}">${meta.symbol} ${meta.shortLabel}</span>
+        <div class="score-bar-track"><div class="score-bar-fill" style="width:${pct}%;background:${meta.color}"></div></div>
+        <span class="score-bar-val">${val.toFixed(1)}</span>
+      </div>`;
+    })
+    .join('');
+
+  return `<div class="face-card" style="border-top:3px solid ${dir.color}">
+    <div class="face-card-head">
+      <span class="face-root">${escapeHtml(title)}</span>
+      <span class="chem-badge" style="background:${dir.color}">${dir.symbol} ${escapeHtml(dir.label)}</span>
+    </div>
+    <p class="face-text" style="margin-top:4px">${escapeHtml(dir.summary)}</p>
+    <div class="score-bars">${barsHtml}</div>
+  </div>`;
+}
+
+function renderInteractionsTab(dictState) {
+  const { cell: cellA, levelIndex: lvlA } = findCellWithLevel(dictState.interAId || 'b2_1_2_2');
+  const { cell: cellB, levelIndex: lvlB } = findCellWithLevel(dictState.interBId || 'b2_1_1_1');
+  const profA = getSemanticProfile(cellA, lvlA + 1);
+  const profB = getSemanticProfile(cellB, lvlB + 1);
+
+  const angleDef = INTERACTION_ANGLE_OPTIONS.find(a => a.id === (dictState.interAngle || 'quadratura')) || INTERACTION_ANGLE_OPTIONS[0];
+  const aspect = angleDef.deg !== null ? classifyAngleAspect(angleDef.deg) : null;
+  const faceA = dictState.interFace && dictState.interFace !== 'none' ? dictState.interFace : null;
+  const faceB = faceA ? FACE_META[faceA].opposite : null;
+
+  const pair = evaluatePairInteraction(
+    { cell: cellA, level: lvlA + 1 },
+    { cell: cellB, level: lvlB + 1 },
+    { aspect, faceA, faceB, mode: 'horizontal' }
+  );
+
+  const presetBtns = INTERACTION_PRESETS.map(
+    (p, idx) => `<button class="chip" data-ipreset="${idx}">${escapeHtml(p.label)}</button>`
+  ).join('');
+
+  const angleOpts = INTERACTION_ANGLE_OPTIONS.map(
+    (a) => `<option value="${a.id}" ${a.id === angleDef.id ? 'selected' : ''}>${escapeHtml(a.label)}</option>`
+  ).join('');
+
+  const faceOpts = INTERACTION_FACE_OPTIONS.map(
+    (f) => `<option value="${f.id}" ${f.id === (dictState.interFace || 'none') ? 'selected' : ''}>${escapeHtml(f.label)}</option>`
+  ).join('');
+
+  return `
+    <div class="guide-card">
+      <div class="section-head" style="margin-bottom:6px">
+        <span class="section-title">Laboratório de Interações (Signo A × Signo B)</span>
+        <button class="chip" id="dict-swap-ab-btn">⇄ Inverter A ↔ B</button>
+      </div>
+      <p style="margin-bottom:8px">Compare quaisquer dois signos das 557 células para ver quando se <strong>Potencializam (▲)</strong>, <strong>Restringem (■)</strong>, <strong>Equilibram (⚖)</strong> ou <strong>Modificam (◈)</strong> — incluindo relações assimétricas (A→B diferente de B→A).</p>
+
+      <div class="filter-row" style="margin-bottom:10px">
+        <span class="filter-label">Exemplos</span>
+        ${presetBtns}
+      </div>
+
+      <div class="dict-controls">
+        <label class="dict-field">
+          <span>Signo A (Ator)</span>
+          <select class="context-select" id="dict-intera-select">${buildAllCellsOptGroups(cellA.id)}</select>
+        </label>
+        <label class="dict-field">
+          <span>Signo B (Alvo)</span>
+          <select class="context-select" id="dict-interb-select">${buildAllCellsOptGroups(cellB.id)}</select>
+        </label>
+        <label class="dict-field">
+          <span>Aspecto Angular 3D</span>
+          <select class="context-select" id="dict-interangle-select">${angleOpts}</select>
+        </label>
+        <label class="dict-field">
+          <span>Eixo das 6 Faces (A → B)</span>
+          <select class="context-select" id="dict-interface-select">${faceOpts}</select>
+        </label>
+      </div>
+
+      <div class="meta-grid" style="margin-top:10px">
+        <div class="meta-box">
+          <div class="meta-k">A · ${escapeHtml(cellA.name)}</div>
+          <div class="meta-v">${escapeHtml(profA.elementLabel)} · ${escapeHtml(profA.triaShort)} · ${escapeHtml(profA.domainLabel)}</div>
+        </div>
+        <div class="meta-box">
+          <div class="meta-k">B · ${escapeHtml(cellB.name)}</div>
+          <div class="meta-v">${escapeHtml(profB.elementLabel)} · ${escapeHtml(profB.triaShort)} · ${escapeHtml(profB.domainLabel)}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="guide-card" style="border-left:3px solid ${pair.dominantColor}">
+      <div class="section-head" style="margin-bottom:6px">
+        <span class="section-title">Síntese do Encontro (${pair.symmetric ? 'Simétrico' : 'Assimétrico'})</span>
+        <span class="chem-badge" style="background:${pair.dominantColor}">${pair.dominantSymbol} ${escapeHtml(pair.pairHeadline)}</span>
+      </div>
+      <p class="section-body" style="margin-bottom:8px">${escapeHtml(pair.pairSummary)}</p>
+      ${pair.alchemicalProduct ? `<div class="nuance-box" style="margin-bottom:8px"><strong>3º Estado Alquímico Emergente:</strong> ${escapeHtml(pair.alchemicalProduct)}</div>` : ''}
+      ${pair.saturated ? `<div class="provisional-note" style="margin-bottom:8px"><strong>Alerta Não-Moral de Saturação:</strong> a potencialização acumulada sem contrapeso de outra face pode gerar excesso/sombra emergente.</div>` : ''}
+
+      <div class="faces-grid">
+        ${renderDirectedCard(`A → B (${cellA.shortName} sobre ${cellB.shortName})`, cellA.shortName, cellB.shortName, pair.aToB)}
+        ${renderDirectedCard(`B → A (${cellB.shortName} sobre ${cellA.shortName})`, cellB.shortName, cellA.shortName, pair.bToA)}
+      </div>
+    </div>
+  `;
+}
+
 export function renderDictionaryOverlay(overlayEl, dictState, onUpdate, onClose) {
   const bodyHtml =
     dictState.tab === 'isoladas'
       ? renderIsolatedTab(dictState)
-      : renderInheritedFacesTab(dictState);
+      : dictState.tab === 'interacoes'
+        ? renderInteractionsTab(dictState)
+        : renderInheritedFacesTab(dictState);
 
   overlayEl.innerHTML = `
     <div class="guide-panel" role="dialog" aria-modal="true" aria-label="Dicionário do Oráculo 3D">
       <header class="guide-header">
         <div>
           <div class="guide-kicker">Enciclopédia da Matriz · 557 Definições</div>
-          <h2 class="guide-title">Dicionário & Faces Herdadas</h2>
+          <h2 class="guide-title">Dicionário, Faces & Interações</h2>
         </div>
         <button class="icon-btn" id="dict-close-btn" aria-label="Fechar dicionário">✕ Fechar</button>
       </header>
       <nav class="guide-tabs">
-        <button class="guide-tab ${dictState.tab === 'isoladas' ? 'active' : ''}" data-dtab="isoladas">Células Isoladas (557)</button>
-        <button class="guide-tab ${dictState.tab === 'faces' ? 'active' : ''}" data-dtab="faces">Faces Herdadas (Por Caminho)</button>
+        <button class="guide-tab ${dictState.tab === 'isoladas' ? 'active' : ''}" data-dtab="isoladas">Células (557)</button>
+        <button class="guide-tab ${dictState.tab === 'faces' ? 'active' : ''}" data-dtab="faces">Faces Herdadas</button>
+        <button class="guide-tab ${dictState.tab === 'interacoes' ? 'active' : ''}" data-dtab="interacoes">Interações (A×B)</button>
       </nav>
       <div class="guide-body">${bodyHtml}</div>
     </div>
@@ -353,5 +528,40 @@ export function renderDictionaryOverlay(overlayEl, dictState, onUpdate, onClose)
   overlayEl.querySelector('#dict-angle-select')?.addEventListener('change', (e) => {
     dictState.anglePreset = e.target.value;
     onUpdate();
+  });
+
+  // Eventos da aba Interações (A × B)
+  overlayEl.querySelector('#dict-intera-select')?.addEventListener('change', (e) => {
+    dictState.interAId = e.target.value;
+    onUpdate();
+  });
+  overlayEl.querySelector('#dict-interb-select')?.addEventListener('change', (e) => {
+    dictState.interBId = e.target.value;
+    onUpdate();
+  });
+  overlayEl.querySelector('#dict-interangle-select')?.addEventListener('change', (e) => {
+    dictState.interAngle = e.target.value;
+    onUpdate();
+  });
+  overlayEl.querySelector('#dict-interface-select')?.addEventListener('change', (e) => {
+    dictState.interFace = e.target.value;
+    onUpdate();
+  });
+  overlayEl.querySelector('#dict-swap-ab-btn')?.addEventListener('click', () => {
+    const a = dictState.interAId || 'b2_1_2_2';
+    const b = dictState.interBId || 'b2_1_1_1';
+    dictState.interAId = b;
+    dictState.interBId = a;
+    onUpdate();
+  });
+  overlayEl.querySelectorAll('[data-ipreset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = INTERACTION_PRESETS[Number(btn.dataset.ipreset)];
+      if (!preset) return;
+      dictState.interAId = preset.a;
+      dictState.interBId = preset.b;
+      dictState.interAngle = preset.angle;
+      onUpdate();
+    });
   });
 }
