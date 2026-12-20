@@ -102,18 +102,56 @@ const CORTE_RANKS = [
   ['Rei', 'Ar/Fogo soberano do naipe: autoridade consolidada, comando e maestria externa'],
 ];
 
-const MENORES_NUMS = [
-  ['Ás', 'Raiz pura e potencial inaugural'],
-  ['2', 'Dualidade, escolha, tensão inicial ou parceria'],
-  ['3', 'Primeira síntese, expressão externa e crescimento'],
-  ['4', 'Estabilidade, estrutura fixa, pausa ou contenção'],
-  ['5', 'Atrito, crise dinâmica, desequilíbrio e prova'],
-  ['6', 'Harmonia restaurada, fluxo recíproco e centro solar'],
-  ['7', 'Tensão estratégica, persistência, teste ou ilusão'],
-  ['8', 'Movimento estruturado, rigor técnico ou aceleração'],
-  ['9', 'Maturação quase completa, intensidade solo e limiar'],
-  ['10', 'Culminação máxima, saturação do ciclo e transição'],
-];
+const MENORES_DESC = {
+  Paus: [
+    'Centelha inaugural de vontade, entusiasmo criativo e abertura súbita de empreendimento.',
+    'Planejamento estratégico no horizonte, escolha de rumo e domínio inicial do território.',
+    'Expansão em curso, visão de longo alcance e primeiros navios/projetos em movimento.',
+    'Celebração de marco conquistado, estrutura alegre, estabilidade e pertencimento.',
+    'Fricção competitiva, disputa de espaço criativo e atrito que testa a firmeza da vontade.',
+    'Vitória reconhecida, confiança renovada, liderança visível e progresso merecido.',
+    'Defesa firme de posição conquistada diante de pressões ou concorrência externa.',
+    'Aceleração súbita, notícias velozes, fluxo desimpedido e precipitação de eventos.',
+    'Resiliência no limiar do cansaço: guardar a fronteira após longa jornada de esforço.',
+    'Sobrecarga de responsabilidades; sucesso pesado que pede delegar ou soltar excessos.',
+  ],
+  Copas: [
+    'Transbordamento afetivo inaugural, intuição cristalina, acolhimento e abertura do coração.',
+    'Encontro recíproco, aliança harmônica, magnetismo mútuo e reconhecimento entre pares.',
+    'Alegria compartilhada, comunidade fértil, celebração e apoio mútuo genuíno.',
+    'Saturação emocional ou tédio que impede enxergar uma nova oferta bem diante dos olhos.',
+    'Luto pelo que derramou; dor da perda que pede voltar-se às taças ainda de pé.',
+    'Memória afetiva, nostalgia curativa, inocência reencontrada e raízes emocionais.',
+    'Multiplicidade de desejos e miragens; excesso de opções que exige discernimento lúcido.',
+    'Partida voluntária em busca de sentido mais profundo; deixar para trás o que já não nutre.',
+    'Satisfação plena, realização de desejo pessoal, prazer maduro e autossuficiência afetiva.',
+    'Plenitude relacional, harmonia duradoura, paz partilhada e fechamento fértil do ciclo.',
+  ],
+  Espadas: [
+    'Corte de clareza absoluta, verdade incisiva, ideia afiada e ruptura de névoa mental.',
+    'Impasse defensivo, olhos vendados adiando uma decisão necessária entre dois polos.',
+    'Dor lúcida da verdade, ferida afetiva exposta que, ao ser reconhecida, inicia a cura.',
+    'Trégua estratégica, repouso mental, silêncio restaurador antes do próximo movimento.',
+    'Vitória amarga ou conflito desgastante; alerta sobre orgulho, artifício ou batalha vã.',
+    'Travessia de águas turbulentas para margem mais calma; transição racional e alívio.',
+    'Estratégia oblíqua, astúcia solitária, manobra silenciosa ou risco de omissão.',
+    'Paralisia por auto-limitação mental; amarras ilusórias que se dissolvem com lucidez.',
+    'Ansiedade noturna, ruminação intensa e medos ampliados pela mente sem descanso.',
+    'Fim definitivo de um ciclo mental desgastado; encerramento duro que já anuncia a aurora.',
+  ],
+  Ouros: [
+    'Semente concreta de prosperidade, oportunidade tangível, saúde e base material fértil.',
+    'Equilíbrio ágil entre múltiplas demandas, adaptação prática e ritmo sustentável.',
+    'Maestria artesanal, colaboração técnica qualificada e construção sólida passo a passo.',
+    'Contenção e conservação de recursos; segurança que pode virar rigidez ou apego excessivo.',
+    'Escassez ou vulnerabilidade material; prova que revela ajuda próxima quando se pede apoio.',
+    'Circulação justa de recursos, generosidade equilibrada, troca honesta e suporte mútuo.',
+    'Avaliação paciente da colheita em maturação; calibrar esforço e retorno no médio prazo.',
+    'Dedicação disciplinada ao ofício, refinamento técnico contínuo e domínio pelo trabalho.',
+    'Independência conquistada, fruição elegante dos próprios frutos e autonomia material.',
+    'Legado consolidado, estabilidade geracional, estrutura duradoura e culminação prática.',
+  ],
+};
 
 export const BLOCO_3 = {
   level: 3,
@@ -165,17 +203,19 @@ export const BLOCO_3 = {
       }
     }
 
+    const NUM_LABELS = ['Ás', '2', '3', '4', '5', '6', '7', '8', '9', '10'];
     for (const naipe of NAIPES) {
-      for (const [num, ndesc] of MENORES_NUMS) {
+      const descs = MENORES_DESC[naipe.key];
+      NUM_LABELS.forEach((num, idx) => {
         rest100.push({
           name: `${num} de ${naipe.key}`,
           short: `${num}·${naipe.key.slice(0, 3)}`,
           cat: 'Tarot · Menores',
           color: '#34d399',
-          desc: `${ndesc} no naipe de ${naipe.key} (${naipe.elem}: ${naipe.theme}).`,
+          desc: `${descs[idx]} (${naipe.elem}: ${naipe.theme}).`,
           sub: `Menores · ${naipe.key}`,
         });
-      }
+      });
     }
 
     const all125 = [...floor4, ...rest100]; // 25 + 100 = 125

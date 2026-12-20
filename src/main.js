@@ -11,8 +11,10 @@ import {
 import {
   renderCastConstellationTab,
   renderCastNodeTab,
+  renderCastSynthesisTab,
   updateCastLiveUI,
 } from './ui/castView.js';
+import { renderGuideOverlay } from './ui/guideView.js';
 
 const state = {
   mode: 'explore', // 'explore' | 'cast'
@@ -34,8 +36,13 @@ const state = {
   castTimeSlot: 'past', // 'past' (+50%) | 'present' (0%) | 'future' (-50% / Órbita)
   castConstellationSlot: 'past', // 'past' | 'present' | 'future'
   lastConstellationGraph: null,
-  castTab: 'nodo', // 'nodo' | 'constelacao'
+  castTab: 'nodo', // 'nodo' | 'constelacao' | 'sintese'
+  castQuestion: '',
   showVectors: false,
+
+  // Guia / Tutorial em tela cheia
+  guideOpen: false,
+  guideTab: 'matriz',
 
   // Gaveta compartilhada
   sheetExpanded: false,
@@ -54,6 +61,8 @@ const dom = {
   floorRow: document.getElementById('floor-row'),
   catRow: document.getElementById('cat-row'),
   filterToggleBtn: document.getElementById('filter-toggle-btn'),
+  guideOpenBtn: document.getElementById('guide-open-btn'),
+  guideOverlay: document.getElementById('guide-overlay'),
   modeToggleBtn: document.getElementById('mode-toggle-btn'),
   resetCamBtn: document.getElementById('reset-cam-btn'),
   castLaunchBtn: document.getElementById('cast-launch-btn'),
@@ -335,11 +344,12 @@ function renderTabs() {
     dom.sheetTabs.innerHTML = `
       <button class="sheet-tab ${state.castTab === 'nodo' ? 'active' : ''}" data-tab="nodo">Nodo (${nCount})</button>
       <button class="sheet-tab ${state.castTab === 'constelacao' ? 'active' : ''}" data-tab="constelacao">Constelações (${cCount})</button>
+      <button class="sheet-tab ${state.castTab === 'sintese' ? 'active' : ''}" data-tab="sintese">Síntese</button>
     `;
     dom.sheetTabs.querySelectorAll('.sheet-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.castTab = btn.dataset.tab;
-        if (state.castTab === 'constelacao') setSheetExpanded(true);
+        if (state.castTab === 'constelacao' || state.castTab === 'sintese') setSheetExpanded(true);
         renderTabs();
         renderSheetContent();
       });
@@ -353,8 +363,21 @@ function renderSheetContent() {
     else renderBuscarTab(uiCtx);
   } else {
     if (state.castTab === 'nodo') renderCastNodeTab(uiCtx);
-    else renderCastConstellationTab(uiCtx);
+    else if (state.castTab === 'constelacao') renderCastConstellationTab(uiCtx);
+    else renderCastSynthesisTab(uiCtx);
   }
+}
+
+function openGuide(tab = state.guideTab) {
+  state.guideOpen = true;
+  state.guideTab = tab;
+  dom.guideOverlay.classList.remove('hidden');
+  renderGuideOverlay(dom.guideOverlay, state.guideTab, openGuide, closeGuide);
+}
+
+function closeGuide() {
+  state.guideOpen = false;
+  dom.guideOverlay.classList.add('hidden');
 }
 
 // ===== EVENTOS GERAIS =====
@@ -369,6 +392,13 @@ dom.filterToggleBtn.addEventListener('click', () => {
 });
 
 dom.resetCamBtn.addEventListener('click', () => scene3d.resetCamera());
+
+if (dom.guideOpenBtn) {
+  dom.guideOpenBtn.addEventListener('click', () => openGuide());
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.guideOpen) closeGuide();
+});
 
 dom.castLaunchBtn.addEventListener('click', handleLaunchOrProceed);
 

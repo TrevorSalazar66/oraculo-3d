@@ -43,6 +43,7 @@ const html = `<!doctype html>
           <span class="brand-badge" id="brand-badge">B1 · 3³</span>
         </div>
         <div class="header-actions">
+          <button class="icon-btn" id="guide-open-btn" title="Guia e Tutorial completo">? Guia</button>
           <button class="icon-btn" id="filter-toggle-btn" title="Filtros">Filtros</button>
           <button class="icon-btn" id="reset-cam-btn" title="Centralizar câmera">⟲</button>
           <button class="icon-btn primary" id="mode-toggle-btn">✦ Tiragem</button>
@@ -86,6 +87,8 @@ const html = `<!doctype html>
       </div>
       <div class="sheet-content" id="sheet-content"></div>
     </section>
+
+    <div class="guide-overlay hidden" id="guide-overlay"></div>
   </div>
 
   <script>${bundledJs}</script>

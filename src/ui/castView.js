@@ -121,6 +121,11 @@ export function updateCastLiveUI(ctx) {
     constTabBtn.textContent = `Constelações (${state.lastConstellationGraph.constellations.length})`;
   }
 
+  // Na aba Síntese, evita re-render a cada tick para não interromper digitação no campo de pergunta
+  if (state.castTab === 'sintese') {
+    return;
+  }
+
   // Se o usuário está na aba de Constelações, só re-renderiza quando a topologia do marco mudar (preservando scroll)
   if (state.castTab === 'constelacao') {
     if (state.lastConstellationGraph) {
@@ -515,4 +520,153 @@ export function renderCastConstellationTab(ctx) {
       actions.launchNewCast();
     });
   });
+}
+
+function summarizeMilestone(sim, slot) {
+  const readyNodes = sim.nodes.filter(n => getMilestoneForSlot(n, slot) !== null);
+  const items = sim.nodes.map((node) => {
+    const mark = getMilestoneForSlot(node, slot);
+    return mark ? { index: node.index, pos: mark.pos, resolved: mark.resolved } : null;
+  });
+  const graph = buildEmergingConstellations(items);
+  const resolvedList = readyNodes.map(n => getMilestoneForSlot(n, slot).resolved);
+  const overview = resolvedList.length > 0 ? interpretConstellation(resolvedList) : null;
+
+  let polSum = 0;
+  for (const res of resolvedList) {
+    const chain = res.layers.map(l => l.cell);
+    const ints = res.layers.map(l => l.intensity);
+    const vecs = res.layers.map(l => l.localVec);
+    polSum += interpretPath(chain, ints, vecs).angularPolarity.score;
+  }
+  const avgPol = resolvedList.length > 0 ? Number((polSum / resolvedList.length).toFixed(2)) : 0;
+  const polLabel =
+    avgPol >= 0.45
+      ? 'Exaltação / Fluxo'
+      : avgPol >= 0.05
+        ? 'Abertura / Mediação'
+        : avgPol > -0.45
+          ? 'Prova / Atrito'
+          : 'Detrimento / Sombra';
+
+  return { readyCount: readyNodes.length, total: sim.nodes.length, graph, overview, avgPol, polLabel, items };
+}
+
+function buildReadingExportText(sim, question, sPast, sPres, sFut) {
+  const lines = [];
+  lines.push('# Oráculo Procedural 3D — Registro de Leitura');
+  if (question && question.trim()) lines.push(`**Intenção / Pergunta:** ${question.trim()}`);
+  lines.push(`**Nodos lançados:** ${sim.nodes.length} · **Supercubo:** 1.800³ (G=${CORE_GRAVITY})`);
+  lines.push('');
+
+  const sections = [
+    ['PASSADO (+50% F₀ · Origem)', 'past', sPast],
+    ['PRESENTE (0% F₀ · Estado Atual)', 'present', sPres],
+    ['FUTURO (-50% / Órbita · Consequência)', 'future', sFut],
+  ];
+
+  for (const [title, slot, data] of sections) {
+    lines.push(`## ${title} (${data.readyCount}/${data.total} nodos)`);
+    if (data.readyCount === 0) {
+      lines.push('_Marco ainda não alcançado._');
+      lines.push('');
+      continue;
+    }
+    if (data.overview) lines.push(data.overview.overview);
+    lines.push(`Polaridade angular média: ${data.polLabel} (${data.avgPol > 0 ? '+' : ''}${data.avgPol})`);
+    lines.push(`Constelações: ${data.graph.constellations.length} · Elos: ${data.graph.edges.length} · Isoladas: ${data.graph.isolated.length}`);
+    for (const c of data.graph.constellations) {
+      const members = c.nodes
+        .map(idx => `N#${idx + 1} (${data.items[idx].resolved.layers[0].cell.shortName} › ${data.items[idx].resolved.layers[4].cell.name})`)
+        .join(', ');
+      lines.push(`- Constelação #${c.id} [${c.dominantElement} · ${c.dominantTria}]: ${members}`);
+    }
+    lines.push('');
+  }
+
+  lines.push('## Nodos (Arco Completo)');
+  for (const n of sim.nodes) {
+    const p = n.past ? `${n.past.resolved.layers[0].cell.shortName} › ${n.past.resolved.layers[4].cell.name}` : '—';
+    const pr = n.present ? `${n.present.resolved.layers[0].cell.shortName} › ${n.present.resolved.layers[4].cell.name}` : '—';
+    const f = n.future ? `${n.future.resolved.layers[0].cell.shortName} › ${n.future.resolved.layers[4].cell.name} (${n.future.triggerLabel})` : '—';
+    lines.push(`- N#${n.index + 1} (F₀=${n.initialForce}): Passado [${p}] → Presente [${pr}] → Futuro [${f}]`);
+  }
+
+  return lines.join('\n');
+}
+
+export function renderCastSynthesisTab(ctx) {
+  const { state, dom } = ctx;
+  if (!state.castSim) {
+    dom.sheetContent.innerHTML = `<div class="empty-state">Nenhuma tiragem ativa.</div>`;
+    return;
+  }
+
+  const sim = state.castSim;
+  const sPast = summarizeMilestone(sim, 'past');
+  const sPres = summarizeMilestone(sim, 'present');
+  const sFut = summarizeMilestone(sim, 'future');
+
+  const renderSlotCard = (title, badgeColor, data) => {
+    if (data.readyCount === 0) {
+      return `<div class="section-card">
+        <div class="section-head">
+          <span class="section-title">${title}</span>
+          <span class="tag" style="padding:2px 7px;font-size:10px">0/${data.total}</span>
+        </div>
+        <p class="section-body" style="color:#94a3b8;font-size:11.5px">Aguardando a simulação atingir este marco.</p>
+      </div>`;
+    }
+    return `<div class="section-card" style="border-left:3px solid ${badgeColor}">
+      <div class="section-head">
+        <span class="section-title">${title} (${data.readyCount}/${data.total})</span>
+        <span class="chem-badge" style="background:${badgeColor}">${escapeHtml(data.polLabel)}</span>
+      </div>
+      <p class="section-body" style="margin-bottom:5px">${escapeHtml(data.overview ? data.overview.overview : '')}</p>
+      <div style="font-size:11px;color:#94a3b8">
+        ${data.graph.constellations.length} constelação(ões) · ${data.graph.edges.length} elo(s) · ${data.graph.isolated.length} estrela(s) isolada(s)
+      </div>
+    </div>`;
+  };
+
+  dom.sheetContent.innerHTML = `
+    <div class="section-card">
+      <div class="section-head">
+        <span class="section-title">Intenção / Pergunta da Leitura (Opcional)</span>
+      </div>
+      <input type="text" class="search-input" id="cast-question-input" style="margin-bottom:8px"
+        placeholder="Ex.: Qual o caminho para destravar este projeto?"
+        value="${escapeHtml(state.castQuestion || '')}" />
+      <button class="cast-pill primary" id="copy-reading-btn" style="width:100%;padding:9px 12px;border-radius:10px">
+        📋 Copiar Leitura Completa (Passado → Presente → Futuro)
+      </button>
+    </div>
+
+    ${renderSlotCard('⏮ Passado (+50% F₀)', '#f59e0b', sPast)}
+    ${renderSlotCard('⏺ Presente (0% F₀)', '#38bdf8', sPres)}
+    ${renderSlotCard('⏭ Futuro (-50% / Órbita)', '#c084fc', sFut)}
+  `;
+
+  const qInput = document.getElementById('cast-question-input');
+  if (qInput) {
+    qInput.addEventListener('input', (e) => {
+      state.castQuestion = e.target.value;
+    });
+  }
+
+  const copyBtn = document.getElementById('copy-reading-btn');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      const text = buildReadingExportText(sim, state.castQuestion, sPast, sPres, sFut);
+      try {
+        await navigator.clipboard.writeText(text);
+        copyBtn.textContent = '✓ Leitura copiada para a área de transferência!';
+        setTimeout(() => {
+          copyBtn.textContent = '📋 Copiar Leitura Completa (Passado → Presente → Futuro)';
+        }, 2200);
+      } catch {
+        copyBtn.textContent = 'Não foi possível copiar automaticamente';
+      }
+    });
+  }
 }
