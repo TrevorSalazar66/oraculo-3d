@@ -23,7 +23,12 @@
 ### 2.1. Modo Tiragem — Física Gravitacional no Supercubo `1.800³`
 No **Modo Tiragem**, não existe "entrar em blocos": a simulação opera diretamente sobre o **Supercubo gigantesco `1.800 × 1.800 × 1.800`** composto por todos os **5,832 bilhões de cubos indivisíveis**:
 * **Núcleo Gravitacional Central (`0, 0, 0`):** exerce atração contínua com **força gravitacional `G = 100`**.
-* **Dodecaedro de Lançamento (20 Vetores com Rotação 3D Livre):** dentro do núcleo reside um dodecaedro regular invisível de **20 vértices/vetores unitários**, rotacionado aleatoriamente em 3D (`SO(3)`) a cada nova tiragem. Cada nodo lançado recebe um **vetor único e distinto** dentre os 20 e uma **força inicial aleatória e única no intervalo `[420, 900]`** (calibrada para percorrer todos os 27 macro-setores de `B1`).
+* **Campo Gravitacional Multi-Foco (N-Corpos sem Ocupação Celular):**
+  * **Núcleo Central `(0,0,0)` (`G = 100`):** ponto de lançamento e gravidade principal.
+  * **26 Focos Estáticos de B1 (`G = 35`):** localizados no centro geométrico de cada um dos 26 macro-blocos externos de `B1` (`{-600, 0, +600}³`), capturando e curvando nodos nos territórios externos sem ocupar nenhuma célula.
+  * **3 Focos Errantes (`G = 10`):** percorrem padrões orbitais geométricos 3D sorteados aleatoriamente (*Lissajous*, *Torus Knot* ou *Espirógrafo 3D*) sem ocupar células, gerando perturbação dinâmica contínua.
+* **Dodecaedro de Lançamento (20 Vetores · CSPRNG):** todos os sorteios da tiragem (rotação 3D em `SO(3)` do dodecaedro, embaralhamento dos 20 vetores, forças iniciais únicas `[350, 920]` e órbitas dos 3 focos errantes) usam entropia criptográfica real (`crypto.getRandomValues`).
+* **Menu `👁 Camadas`:** painel acessível na barra da Tiragem que permite ligar/desligar individualmente *🎯 Só Marco Ativo*, *Passado*, *Presente*, *Futuro*, *Rastros*, *Constelações*, *Alcance*, *26 Focos B1*, *3 Errantes* e *20 Vetores*.
 * **Densidade Hierárquica Única por Bloco Indivisível:** cada bloco indivisível possui uma densidade `ρ` própria (calculada a partir de todo o caminho hierárquico `B1 → B2 → B3 → B4 → B5` que chega até ele), desacelerando continuamente o movimento do nodo.
 * **Vetor de Empurrão Celular Mínimo:** cada bloco indivisível exerce um empurrão mínimo em direção a uma de suas **6 faces (`±X, ±Y, ±Z`)**, determinado pelo significado celular daquele bloco. O acúmulo desses micro-desvios quebra a trajetória puramente radial e gera **momento angular orgânico**.
 * **Escala e Exclusão Física do Nodo:** cada nodo é um **ponto mínimo menor que um bloco indivisível**, e cada bloco indivisível pode abrigar **no máximo 1 nodo simultaneamente** (exclusão celular estrita).

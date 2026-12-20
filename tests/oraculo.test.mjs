@@ -14,9 +14,12 @@ import {
 import { getSemanticProfile } from '../src/engine/semantics.js';
 import { interpretConstellation, interpretPath } from '../src/engine/interpreter.js';
 import {
+  B1_FOCUS_GRAVITY,
+  B1_STATIC_FOCI,
   DODECAHEDRON_VECTORS,
   LAUNCH_FORCE_MAX,
   LAUNCH_FORCE_MIN,
+  WANDER_FOCUS_GRAVITY,
   advanceCastStage,
   createCastSimulation,
   sampleCellPhysics,
@@ -119,8 +122,13 @@ test('Motor de Aspectos Angulares 3D: ângulos exatos e polaridade distinta por 
 
 test('Motor físico: trava nos 3 marcos (Passado, Presente, Futuro) e prossegue indefinidamente depois', () => {
   assert.equal(DODECAHEDRON_VECTORS.length, 20);
+  assert.equal(B1_STATIC_FOCI.length, 26, 'Devem existir 26 focos gravitacionais estáticos nos blocos externos de B1');
+  assert.equal(B1_STATIC_FOCI[0].gravity, B1_FOCUS_GRAVITY);
   const sim = createCastSimulation(30);
   const sim2 = createCastSimulation(6);
+  assert.equal(sim.wanderingFoci.length, 3, 'Devem existir 3 focos gravitacionais errantes');
+  assert.equal(sim.wanderingFoci[0].gravity, WANDER_FOCUS_GRAVITY);
+  const w0Start = { ...sim.wanderingFoci[0].pos };
   assert.ok(sim.dodecaQuat && sim2.dodecaQuat);
   assert.ok(
     Math.abs(sim.dodecaQuat.x - sim2.dodecaQuat.x) > 1e-6 ||
@@ -170,6 +178,13 @@ test('Motor físico: trava nos 3 marcos (Passado, Presente, Futuro) e prossegue 
   assert.equal(sim.paused, true);
   assert.equal(sim.stagePaused, true);
   assert.equal(sim.nodes.filter(n => n.past !== null).length, 30);
+  // Confirma que os focos errantes realmente se moveram em suas órbitas geométricas
+  const w0Moved = Math.hypot(
+    sim.wanderingFoci[0].pos.x - w0Start.x,
+    sim.wanderingFoci[0].pos.y - w0Start.y,
+    sim.wanderingFoci[0].pos.z - w0Start.z
+  );
+  assert.ok(w0Moved > 20, 'Focos errantes devem percorrer órbitas reais durante a simulação');
 
   // 2) Prosseguir -> Presente (0%)
   assert.equal(advanceCastStage(sim), 'to_present');

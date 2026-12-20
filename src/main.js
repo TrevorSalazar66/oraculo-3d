@@ -39,7 +39,19 @@ const state = {
   lastConstellationGraph: null,
   castTab: 'nodo', // 'nodo' | 'constelacao' | 'sintese'
   castQuestion: '',
-  showVectors: false,
+  castLayersOpen: false,
+  castLayers: {
+    focusActiveSlot: true,
+    showPast: true,
+    showPresent: true,
+    showFuture: true,
+    showTrails: true,
+    showConstellations: true,
+    showReach: true,
+    showB1Foci: false,
+    showWanderFoci: true,
+    showVectors: false,
+  },
 
   // Guia / Tutorial em tela cheia
   guideOpen: false,
@@ -87,7 +99,8 @@ const dom = {
   castLaunchBtn: document.getElementById('cast-launch-btn'),
   castPauseBtn: document.getElementById('cast-pause-btn'),
   castSpeedBtn: document.getElementById('cast-speed-btn'),
-  castVectorsBtn: document.getElementById('cast-vectors-btn'),
+  castLayersBtn: document.getElementById('cast-layers-btn'),
+  castLayersDrawer: document.getElementById('cast-layers-drawer'),
   explosionBar: document.getElementById('explosion-bar'),
   explosionSlider: document.getElementById('explosion-slider'),
   explosionVal: document.getElementById('explosion-val'),
@@ -130,6 +143,7 @@ const scene3d = new OracleScene3D(dom.canvas, {
     state.lastConstellationGraph = scene3d.lastConstellationGraph;
     syncCastHudButtons();
     if (state.mode === 'cast') {
+      if (state.castLayersOpen) renderCastLayersDrawer();
       renderTabs();
       renderSheetContent();
     }
@@ -165,15 +179,24 @@ function setAppMode(mode) {
   dom.explosionBar.classList.toggle('hidden', isCast);
   dom.castHud.classList.toggle('hidden', !isCast);
   dom.castCountBar.classList.toggle('hidden', !isCast);
+  if (!isCast && dom.castLayersDrawer) {
+    state.castLayersOpen = false;
+    dom.castLayersDrawer.classList.add('hidden');
+    if (dom.castLayersBtn) {
+      dom.castLayersBtn.classList.remove('active');
+      dom.castLayersBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
 
   if (isCast) {
     renderCastCountBar();
+    renderCastLayersDrawer();
     dom.filterDrawer.classList.add('hidden');
     dom.contextStrip.classList.add('hidden');
     dom.modeToggleBtn.textContent = '⊞ Explorar';
     dom.modeToggleBtn.classList.remove('primary');
     dom.modeToggleBtn.classList.add('active');
-    dom.brandBadge.textContent = '1.800³ · G=100';
+    dom.brandBadge.textContent = '1.800³ · Multi-G';
 
     if (!state.castSim) {
       launchNewCast();
@@ -239,6 +262,58 @@ function renderCastCountBar() {
   syncCastHudButtons();
 }
 
+function renderCastLayersDrawer() {
+  if (!dom.castLayersDrawer) return;
+  const L = state.castLayers;
+  const chip = (key, label, active, title = '') =>
+    `<button class="chip ${active ? 'selected' : ''}" data-clayer="${key}" aria-pressed="${active ? 'true' : 'false'}" title="${title}">${label}</button>`;
+
+  const pastOn = L.focusActiveSlot ? state.castTimeSlot === 'past' : L.showPast;
+  const presOn = L.focusActiveSlot ? state.castTimeSlot === 'present' : L.showPresent;
+  const futOn = L.focusActiveSlot ? state.castTimeSlot === 'future' : L.showFuture;
+
+  dom.castLayersDrawer.innerHTML = `
+    <div class="filter-row">
+      <span class="filter-label">Marcos</span>
+      ${chip('focusActiveSlot', '🎯 Só Marco Ativo', L.focusActiveSlot, 'Mostra apenas o marco temporal em foco para evitar poluição visual')}
+      ${chip('showPast', '⏮ Passado', pastOn, 'Exibir marcadores de Passado (+50% F₀)')}
+      ${chip('showPresent', '⏺ Presente', presOn, 'Exibir marcadores de Presente (0% F₀)')}
+      ${chip('showFuture', '⏭ Futuro', futOn, 'Exibir marcadores de Futuro (-50% / Órbita)')}
+    </div>
+    <div class="filter-row">
+      <span class="filter-label">Linhas</span>
+      ${chip('showTrails', '〰 Rastros', L.showTrails, 'Exibir rastros de trajetória dos nodos')}
+      ${chip('showConstellations', '✦ Constelações', L.showConstellations, 'Exibir elos das constelações emergentes')}
+      ${chip('showReach', '◯ Alcance', L.showReach, 'Exibir esfera de alcance do nodo selecionado')}
+    </div>
+    <div class="filter-row">
+      <span class="filter-label">Gravidade</span>
+      ${chip('showB1Foci', '◎ 26 Focos B1 (G=35)', L.showB1Foci, 'Exibir os 26 centros gravitacionais estáticos de B1')}
+      ${chip('showWanderFoci', '☄ 3 Errantes (G=10)', L.showWanderFoci, 'Exibir os 3 focos gravitacionais orbitais móveis')}
+      ${chip('showVectors', '⬠ 20 Vetores', L.showVectors, 'Exibir os 20 vetores do dodecaedro de lançamento')}
+    </div>
+  `;
+
+  dom.castLayersDrawer.querySelectorAll('[data-clayer]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.clayer;
+      if (key === 'showPast' || key === 'showPresent' || key === 'showFuture') {
+        if (L.focusActiveSlot) {
+          L.focusActiveSlot = false;
+          L.showPast = state.castTimeSlot === 'past';
+          L.showPresent = state.castTimeSlot === 'present';
+          L.showFuture = state.castTimeSlot === 'future';
+        }
+        L[key] = !L[key];
+      } else {
+        L[key] = !L[key];
+      }
+      scene3d.setCastLayers(L);
+      renderCastLayersDrawer();
+    });
+  });
+}
+
 function launchNewCast() {
   const sim = createCastSimulation(state.castNodeCount);
   state.castSim = sim;
@@ -247,11 +322,13 @@ function launchNewCast() {
   state.castConstellationSlot = 'past';
   state.castTab = 'nodo';
 
+  scene3d.setCastLayers(state.castLayers);
   scene3d.setConstellationMode('past');
   scene3d.startCastSimulation(sim);
   state.lastConstellationGraph = scene3d.lastConstellationGraph;
 
   renderCastCountBar();
+  renderCastLayersDrawer();
   dom.castSpeedBtn.textContent = '1× Vel';
   dom.castSpeedBtn.classList.remove('active');
 
@@ -464,11 +541,15 @@ dom.castSpeedBtn.addEventListener('click', () => {
   dom.castSpeedBtn.classList.toggle('active', next !== 1);
 });
 
-dom.castVectorsBtn.addEventListener('click', () => {
-  state.showVectors = !state.showVectors;
-  scene3d.setShowVectors(state.showVectors);
-  dom.castVectorsBtn.classList.toggle('active', state.showVectors);
-});
+if (dom.castLayersBtn && dom.castLayersDrawer) {
+  dom.castLayersBtn.addEventListener('click', () => {
+    state.castLayersOpen = !state.castLayersOpen;
+    dom.castLayersDrawer.classList.toggle('hidden', !state.castLayersOpen);
+    dom.castLayersBtn.classList.toggle('active', state.castLayersOpen);
+    dom.castLayersBtn.setAttribute('aria-expanded', state.castLayersOpen ? 'true' : 'false');
+    if (state.castLayersOpen) renderCastLayersDrawer();
+  });
+}
 
 dom.explosionSlider.addEventListener('input', (e) => {
   const pct = Number(e.target.value);

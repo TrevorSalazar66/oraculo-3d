@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BLOCKS } from '../data/index.js';
 import {
+  B1_STATIC_FOCI,
   DODECAHEDRON_VECTORS,
   HALF_SPAN,
   stepCastSimulation,
@@ -50,7 +51,22 @@ export class OracleScene3D {
     this.castCoreMesh = null;
     this.castDodecaMesh = null;
     this.castVectorsGroup = null;
+    this.castB1FociGroup = null;
+    this.castWanderGroup = null;
+    this.castWanderVisuals = [];
     this.showVectors = false;
+    this.castLayers = {
+      focusActiveSlot: true,
+      showPast: true,
+      showPresent: true,
+      showFuture: true,
+      showTrails: true,
+      showConstellations: true,
+      showReach: true,
+      showB1Foci: false,
+      showWanderFoci: true,
+      showVectors: false,
+    };
     this.selectedCastNodeIdx = null;
     this._lastClock = performance.now();
     this._lastTelemetryPush = 0;
@@ -296,6 +312,34 @@ export class OracleScene3D {
     this.castVectorsGroup.add(new THREE.LineSegments(vecGeo, vecMat));
     this.castVectorsGroup.visible = false;
     this.castGroup.add(this.castVectorsGroup);
+
+    // 26 Focos Gravitacionais Estáticos no centro de cada macro-bloco externo de B1 (G = 35)
+    this.castB1FociGroup = new THREE.Group();
+    const b1FocusGeo = new THREE.OctahedronGeometry(0.085, 0);
+    const b1RingGeo = new THREE.RingGeometry(0.13, 0.155, 16);
+    const b1FocusMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const b1RingMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+    });
+    for (const f of B1_STATIC_FOCI) {
+      const holder = new THREE.Group();
+      holder.position.set(f.x * CAST_SCALE, f.y * CAST_SCALE, f.z * CAST_SCALE);
+      holder.add(new THREE.Mesh(b1FocusGeo, b1FocusMat));
+      const ring = new THREE.Mesh(b1RingGeo, b1RingMat);
+      ring.rotation.x = Math.PI / 2;
+      holder.add(ring);
+      this.castB1FociGroup.add(holder);
+    }
+    this.castB1FociGroup.visible = this.castLayers.showB1Foci;
+    this.castGroup.add(this.castB1FociGroup);
   }
 
   setMode(mode) {
@@ -315,14 +359,60 @@ export class OracleScene3D {
 
   setShowVectors(show) {
     this.showVectors = show;
-    if (this.castVectorsGroup) {
-      this.castVectorsGroup.visible = show;
+    this.castLayers.showVectors = show;
+    this._applyCastLayerVisibility();
+  }
+
+  setCastLayers(nextLayers) {
+    this.castLayers = { ...this.castLayers, ...nextLayers };
+    this.showVectors = Boolean(this.castLayers.showVectors);
+    this._applyCastLayerVisibility();
+  }
+
+  _isSlotMarkerVisible(slotName) {
+    const L = this.castLayers;
+    if (L.focusActiveSlot) {
+      return this.castConstellationMode === slotName;
+    }
+    if (slotName === 'past') return Boolean(L.showPast);
+    if (slotName === 'present') return Boolean(L.showPresent);
+    if (slotName === 'future') return Boolean(L.showFuture);
+    return false;
+  }
+
+  _applyCastLayerVisibility() {
+    const L = this.castLayers;
+    if (this.castVectorsGroup) this.castVectorsGroup.visible = Boolean(L.showVectors);
+    if (this.castDodecaMesh) this.castDodecaMesh.visible = true;
+    if (this.castB1FociGroup) this.castB1FociGroup.visible = Boolean(L.showB1Foci);
+    if (this.castWanderGroup) this.castWanderGroup.visible = Boolean(L.showWanderFoci);
+    if (this.castConstellationSegments) {
+      this.castConstellationSegments.visible = Boolean(L.showConstellations);
+    }
+    if (this.castReachSphere) {
+      if (!L.showReach) this.castReachSphere.visible = false;
+      else this._recomputeCastConstellations(false);
+    }
+    if (this.castSim) {
+      const showPast = this._isSlotMarkerVisible('past');
+      const showPres = this._isSlotMarkerVisible('present');
+      const showFut = this._isSlotMarkerVisible('future');
+      this.castSim.nodes.forEach((node, idx) => {
+        const vis = this.castNodeVisuals[idx];
+        if (!vis) return;
+        vis.trailLine.visible = Boolean(L.showTrails);
+        vis.launchRay.visible = Boolean(L.showVectors);
+        vis.pastMarker.visible = Boolean(node.past && showPast);
+        vis.presentMarker.visible = Boolean(node.present && showPres);
+        vis.futureMarker.visible = Boolean(node.future && showFut);
+      });
     }
   }
 
   setConstellationMode(mode) {
     this.castConstellationMode = mode;
     this._recomputeCastConstellations(true);
+    this._applyCastLayerVisibility();
   }
 
   resize() {
@@ -607,6 +697,8 @@ export class OracleScene3D {
     this.castNodeVisuals = [];
     this.castConstellationSegments = null;
     this.castReachSphere = null;
+    this.castWanderGroup = null;
+    this.castWanderVisuals = [];
     this.lastConstellationGraph = null;
     this.castSim = sim;
     this.selectedCastNodeIdx = 0;
@@ -762,8 +854,47 @@ export class OracleScene3D {
     this.castReachSphere.visible = false;
     this.castDynamicGroup.add(this.castReachSphere);
 
+    // 3 Focos Gravitacionais Errantes (G = 10) + suas órbitas geométricas aleatórias
+    this.castWanderGroup = new THREE.Group();
+    this.castWanderVisuals = [];
+    if (sim.wanderingFoci && sim.wanderingFoci.length > 0) {
+      const wOrbGeo = new THREE.SphereGeometry(0.08, 12, 12);
+      const wHaloGeo = new THREE.SphereGeometry(0.17, 10, 10);
+      for (const w of sim.wanderingFoci) {
+        const col = new THREE.Color(w.color);
+        const wMesh = new THREE.Mesh(wOrbGeo, new THREE.MeshBasicMaterial({ color: col }));
+        const wHalo = new THREE.Mesh(
+          wHaloGeo,
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.28, depthWrite: false })
+        );
+        wMesh.add(wHalo);
+        wMesh.position.set(w.pos.x * CAST_SCALE, w.pos.y * CAST_SCALE, w.pos.z * CAST_SCALE);
+        this.castWanderGroup.add(wMesh);
+
+        // Curva geométrica da órbita
+        if (w.orbitPreview && w.orbitPreview.length > 1) {
+          const pts = w.orbitPreview.map(
+            (p) => new THREE.Vector3(p.x * CAST_SCALE, p.y * CAST_SCALE, p.z * CAST_SCALE)
+          );
+          const loopGeo = new THREE.BufferGeometry().setFromPoints(pts);
+          const loopMat = new THREE.LineBasicMaterial({
+            color: col,
+            transparent: true,
+            opacity: 0.22,
+            depthWrite: false,
+          });
+          this.castWanderGroup.add(new THREE.Line(loopGeo, loopMat));
+        }
+
+        this.castWanderVisuals.push({ mesh: wMesh, halo: wHalo });
+      }
+    }
+    this.castWanderGroup.visible = Boolean(this.castLayers.showWanderFoci);
+    this.castDynamicGroup.add(this.castWanderGroup);
+
     this.highlightCastNode(0);
     this._recomputeCastConstellations(true);
+    this._applyCastLayerVisibility();
   }
 
   _getNodeSampleForConstellation(node) {
@@ -822,7 +953,7 @@ export class OracleScene3D {
       const idx = this.selectedCastNodeIdx;
       const item = items[idx];
       const reach = graph.nodeReaches[idx];
-      if (item && reach) {
+      if (item && reach && this.castLayers.showReach) {
         this.castReachSphere.visible = true;
         this.castReachSphere.position.set(
           item.pos.x * CAST_SCALE,
@@ -859,6 +990,8 @@ export class OracleScene3D {
     this.castNodeVisuals = [];
     this.castConstellationSegments = null;
     this.castReachSphere = null;
+    this.castWanderGroup = null;
+    this.castWanderVisuals = [];
     this.lastConstellationGraph = null;
     this.castSim = null;
     this.selectedCastNodeIdx = null;
@@ -907,11 +1040,11 @@ export class OracleScene3D {
         this.coreGroup.scale.setScalar(1 + Math.sin(t * 3.2) * 0.1);
       }
     } else {
-      // Animação do Núcleo Gravitacional + Dodecaedro
+      // Animação do Núcleo Gravitacional + Dodecaedro (mantém rotação exata da tiragem!)
       if (this.castCoreHalo) {
         this.castCoreHalo.scale.setScalar(1 + Math.sin(t * 3.4) * 0.14);
       }
-      if (this.castDodecaMesh) {
+      if (this.castDodecaMesh && !this.castSim) {
         this.castDodecaMesh.rotation.y = t * 0.28;
         this.castDodecaMesh.rotation.x = t * 0.16;
       }
@@ -920,6 +1053,20 @@ export class OracleScene3D {
       if (this.castSim) {
         const wasStagePaused = this.castSim.stagePaused;
         stepCastSimulation(this.castSim, dt);
+
+        // Atualiza posição visual dos 3 Focos Gravitacionais Errantes (G = 10)
+        if (this.castSim.wanderingFoci && this.castWanderVisuals.length > 0) {
+          this.castSim.wanderingFoci.forEach((w, idx) => {
+            const wv = this.castWanderVisuals[idx];
+            if (!wv) return;
+            wv.mesh.position.set(w.pos.x * CAST_SCALE, w.pos.y * CAST_SCALE, w.pos.z * CAST_SCALE);
+            wv.halo.scale.setScalar(1 + Math.sin(t * 5.2 + idx * 2.1) * 0.22);
+          });
+        }
+
+        const showPast = this._isSlotMarkerVisible('past');
+        const showPres = this._isSlotMarkerVisible('present');
+        const showFut = this._isSlotMarkerVisible('future');
 
         this.castSim.nodes.forEach((node, idx) => {
           const vis = this.castNodeVisuals[idx];
@@ -949,7 +1096,7 @@ export class OracleScene3D {
           vis.launchRay.material.opacity = Math.max(0.06, 0.50 - node.age * 0.25);
 
           if (node.past) {
-            vis.pastMarker.visible = true;
+            vis.pastMarker.visible = showPast;
             vis.pastMarker.position.set(
               node.past.pos.x * CAST_SCALE,
               node.past.pos.y * CAST_SCALE,
@@ -958,7 +1105,7 @@ export class OracleScene3D {
             vis.pastMarker.rotation.y = t * 1.1;
           }
           if (node.present) {
-            vis.presentMarker.visible = true;
+            vis.presentMarker.visible = showPres;
             vis.presentMarker.position.set(
               node.present.pos.x * CAST_SCALE,
               node.present.pos.y * CAST_SCALE,
@@ -967,7 +1114,7 @@ export class OracleScene3D {
             vis.presentMarker.rotation.y = -t * 0.8;
           }
           if (node.future) {
-            vis.futureMarker.visible = true;
+            vis.futureMarker.visible = showFut;
             vis.futureMarker.position.set(
               node.future.pos.x * CAST_SCALE,
               node.future.pos.y * CAST_SCALE,
@@ -984,6 +1131,7 @@ export class OracleScene3D {
           else if (this.castSim.stage === 'at_present') this.castConstellationMode = 'present';
           else if (this.castSim.stage === 'at_future') this.castConstellationMode = 'future';
           this._recomputeCastConstellations(true);
+          this._applyCastLayerVisibility();
           this.onStagePause(this.castSim);
         } else {
           // Recalcula constelações emergentes por alcance + afinidade a ~6 Hz (super fluido e leve)

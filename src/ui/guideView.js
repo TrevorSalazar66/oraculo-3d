@@ -41,7 +41,13 @@ function renderTiragemSection() {
   return `
     <div class="guide-card">
       <h3>Como Funciona o Modo Tiragem</h3>
-      <p>Na Tiragem, o app simula física real dentro do <strong>Supercubo 1.800³</strong>: um Núcleo Gravitacional central (<code>G = 100</code>) gira livremente um <strong>dodecaedro regular de 20 vetores</strong> a cada lançamento e dispara nodos neutros com forças iniciais únicas entre <code>420</code> e <code>900</code>.</p>
+      <p>Na Tiragem, o app simula física real multi-foco dentro do <strong>Supercubo 1.800³</strong> com entropia criptográfica (<code>crypto.getRandomValues</code>):</p>
+      <ul class="guide-list">
+        <li><strong>Núcleo Central (<code>G = 100</code>):</strong> gira livremente um <strong>dodecaedro regular de 20 vetores</strong> a cada lançamento e dispara nodos neutros com forças únicas entre <code>350</code> e <code>920</code>.</li>
+        <li><strong>26 Focos Estáticos de B1 (<code>G = 35</code>):</strong> um centro gravitacional no coração de cada macro-bloco externo de B1 (sem ocupar células) captura e curva nodos nos territórios externos, evitando que tudo colapse no núcleo.</li>
+        <li><strong>3 Focos Errantes (<code>G = 10</code>):</strong> movem-se em órbitas geométricas aleatórias 3D (Lissajous, toro ou espirógrafo) sem ocupar células, gerando perturbação dinâmica viva.</li>
+        <li><strong>Controle <code>👁 Camadas</code>:</strong> alterne individualmente Passado, Presente, Futuro (ou mantenha <em>🎯 Só Marco Ativo</em>), Rastros, Constelações, Alcance, 26 Focos B1, 3 Errantes e 20 Vetores.</li>
+      </ul>
       <p>Cada célula indivisível tem sua própria <strong>densidade</strong> (que desacelera o nodo) e um <strong>empurrão mínimo</strong> para uma das 6 faces (que cria curvas e órbitas orgânicas). Cada bloco abriga no máximo <strong>1 nodo por vez</strong>.</p>
     </div>
 

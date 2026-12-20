@@ -58,13 +58,15 @@ const html = `<!doctype html>
         <button class="cast-pill primary" id="cast-launch-btn">✦ Lançar (6)</button>
         <button class="cast-pill" id="cast-pause-btn">⏸ Pausar</button>
         <button class="cast-pill" id="cast-speed-btn">1× Vel</button>
-        <button class="cast-pill" id="cast-vectors-btn">20 Vetores</button>
+        <button class="cast-pill" id="cast-layers-btn" aria-expanded="false" aria-controls="cast-layers-drawer">👁 Camadas</button>
       </div>
 
       <div class="cast-count-bar hidden" id="cast-count-bar" aria-label="Quantidade de nodos para lançar">
         <span class="cast-count-label">Nodos:</span>
         <div class="cast-count-pills" id="cast-count-pills"></div>
       </div>
+
+      <div class="filter-drawer hidden" id="cast-layers-drawer" aria-label="Camadas visuais da tiragem 3D"></div>
 
       <div class="filter-drawer hidden" id="filter-drawer">
         <div class="filter-row" id="floor-row"></div>
