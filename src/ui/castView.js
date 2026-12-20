@@ -748,37 +748,55 @@ function renderSymbolLegendHtml() {
   </details>`;
 }
 
-function buildReadingExportText(sim, question, sPast, sPres, sFut, synthDepth, analytics) {
+export function buildReadingExportText(sim, question, sPast, sPres, sFut, synthDepth, analytics) {
   const lines = [];
+  const now = new Date();
+  const stamp = `${now.toLocaleDateString('pt-BR')} ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
   lines.push('# Oráculo Procedural 3D — Registro Completo de Leitura');
+  lines.push(`**Data / Hora:** ${stamp}`);
   if (question && question.trim()) lines.push(`**Intenção / Pergunta:** ${question.trim()}`);
   lines.push(`**Nodos lançados:** ${sim.nodes.length} · **Supercubo:** 1.800³ (Núcleo G=${sim.gravity} · 26 Focos B1 G=35 · 3 Errantes G=10)`);
   lines.push('');
 
-  lines.push('## Legenda de Símbolos & Escalas');
-  lines.push('- **Operadores:** `▲` Potencializa · `▲!` Satura (excesso) · `■` Restringe · `⚖` Equilibra · `◈` Modifica');
-  lines.push('- **Aspectos 3D:** `☌ 0°` Conjunção (+1.0) · `⚹ 60°` Sextil (+0.6) · `□ 90°` Quadratura (-0.8) · `△ 120°` Trígono (+0.9) · `⚻ 150°` Quincúncio (-0.3) · `☍ 180°` Oposição (-1.0)');
-  lines.push('- **Escala de Polaridade Angular (`-1.00` a `+1.00`):** `+0.45..+1.00` Exaltação · `+0.05..+0.44` Abertura · `-0.44..+0.04` Prova/Atrito · `-1.00..-0.45` Detrimento/Sombra');
-  lines.push('- **Física:** `F₀` (350–920) impulso inicial · `0/6f..6/6f` faces ocupadas do cubo · `ρ` densidade do bloco');
+  lines.push('## Legenda Oficial de Símbolos, Aspectos 3D & Escalas');
+  lines.push('### 4 Operadores Relacionais');
+  for (const o of SYMBOL_LEGEND.operators) {
+    lines.push(`- \`${o.symbol}\` **${o.name}:** ${o.meaning}`);
+  }
+  lines.push('### 6 Aspectos Angulares 3D');
+  for (const a of SYMBOL_LEGEND.aspects) {
+    lines.push(`- \`${a.symbol} ${a.angle}\` **${a.name}** (polaridade ${a.polarity}): ${a.meaning}`);
+  }
+  lines.push(`### Escala de Polaridade Angular (${SYMBOL_LEGEND.polarityScale.range})`);
+  for (const b of SYMBOL_LEGEND.polarityScale.bands) {
+    lines.push(`- **${b.range} · ${b.label}:** ${b.desc}`);
+  }
+  lines.push('### Parâmetros Físicos & Faces Cúbicas');
+  for (const p of SYMBOL_LEGEND.physics) {
+    lines.push(`- **${p.sym}:** ${p.meaning}`);
+  }
   lines.push('');
 
   if (synthDepth) {
-    lines.push('## Síntese Profunda em 4 Dimensões (Específica desta Tiragem)');
-    lines.push(`- **Prática:** ${synthDepth.pratica}`);
-    lines.push(`- **Esotérica & Alquímica:** ${synthDepth.esoterica}`);
-    lines.push(`- **Psicológica & Arquetípica:** ${synthDepth.psicologica}`);
-    lines.push(`- **Filosófica:** ${synthDepth.filosofica}`);
+    lines.push('## Síntese Oracular Expandida em 4 Dimensões (100% Específica desta Tiragem)');
+    lines.push(`- **⚙ Prática:** ${synthDepth.pratica}`);
+    lines.push(`- **✦ Esotérica & Alquímica:** ${synthDepth.esoterica}`);
+    lines.push(`- **◎ Psicológica & Arquetípica:** ${synthDepth.psicologica}`);
+    lines.push(`- **◈ Filosófica:** ${synthDepth.filosofica}`);
     lines.push('');
   }
 
   if (analytics) {
     const pr = analytics.physicsReport;
     lines.push(`## Física Interpretada da Tiragem (${analytics.activeSlotLabel})`);
-    lines.push(`- **Maior impulso inicial (F₀ máx):** N#${pr.f0Max.nodeNumber} ${pr.f0Max.b5Short} (F₀=${pr.f0Max.f0} → ${pr.f0Max.b1Short}, r=${pr.f0Max.radius}) — ${pr.f0Max.interpretation.summary}`);
-    lines.push(`- **Menor impulso inicial (F₀ mín):** N#${pr.f0Min.nodeNumber} ${pr.f0Min.b5Short} (F₀=${pr.f0Min.f0} → ${pr.f0Min.b1Short}, r=${pr.f0Min.radius}) — ${pr.f0Min.interpretation.summary}`);
-    lines.push(`- **Capturas no Núcleo Central (G=${pr.coreGravity}):** ${pr.focusGroups.core.length} nodo(s)${pr.focusGroups.core.length ? ` — ${pr.focusGroups.core.map(x => `N#${x.nodeNumber} ${x.b5Short}`).join(', ')}` : ''}`);
-    lines.push(`- **Capturas nos 26 Focos B1 (G=35):** ${pr.focusGroups.b1.length} nodo(s)${pr.focusGroups.b1.length ? ` — ${pr.focusGroups.b1.map(x => `N#${x.nodeNumber} ${x.b5Short} [${x.sectorName || x.b1Short}]`).join(', ')}` : ''}`);
-    lines.push(`- **Influência direta dos 3 Focos Errantes (G=10):** ${pr.wandererPerturbed.length} nodo(s)${pr.wandererPerturbed.length ? ` — ${pr.wandererPerturbed.map(w => `N#${w.nodeNumber} ${w.b5Short} via Errante #${w.wandererId} (${w.pattern}, pico ${w.maxSharePct}%)`).join('; ')}` : ' (nenhum desvio dominante)'}`);
+    lines.push(`- **🚀 Maior impulso inicial (F₀ máx):** N#${pr.f0Max.nodeNumber} ${pr.f0Max.b5Short} (F₀=${pr.f0Max.f0} → ${pr.f0Max.b1Short}, r=${pr.f0Max.radius}) — ${pr.f0Max.interpretation.summary}`);
+    lines.push(`- **⚓ Menor impulso inicial (F₀ mín):** N#${pr.f0Min.nodeNumber} ${pr.f0Min.b5Short} (F₀=${pr.f0Min.f0} → ${pr.f0Min.b1Short}, r=${pr.f0Min.radius}) — ${pr.f0Min.interpretation.summary}`);
+    lines.push(`- **◎ Capturas no Núcleo Central (G=${pr.coreGravity}):** ${pr.focusGroups.core.length} nodo(s)${pr.focusGroups.core.length ? ` — ${pr.focusGroups.core.map(x => `N#${x.nodeNumber} ${x.b5Short}`).join(', ')}` : ''}`);
+    lines.push(`- **◈ Capturas nos 26 Focos B1 (G=35):** ${pr.focusGroups.b1.length} nodo(s)${pr.focusGroups.b1.length ? ` — ${pr.focusGroups.b1.map(x => `N#${x.nodeNumber} ${x.b5Short} [${x.sectorName || x.b1Short}]`).join(', ')}` : ''}`);
+    lines.push(`- **☄ Influência direta dos 3 Focos Errantes (G=10):** ${pr.wandererPerturbed.length} nodo(s)${pr.wandererPerturbed.length ? ` — ${pr.wandererPerturbed.map(w => `N#${w.nodeNumber} ${w.b5Short} via Errante #${w.wandererId} (${w.pattern}, pico ${w.maxSharePct}%)`).join('; ')}` : ' (nenhum desvio dominante >12%)'}`);
+    if (analytics.traditionsSorted.length > 0) {
+      lines.push(`- **Tradições em jogo (${analytics.activeSlotLabel}):** ${analytics.traditionsSorted.map(t => `${t.category} (${t.count})`).join(' · ')}`);
+    }
     lines.push('');
   }
 
@@ -795,24 +813,42 @@ function buildReadingExportText(sim, question, sPast, sPres, sFut, synthDepth, a
       lines.push('');
       continue;
     }
+    const opSummary = { potencializa: 0, restringe: 0, equilibra: 0, modifica: 0 };
+    for (const e of data.graph.edges) {
+      if (!e.interaction) continue;
+      opSummary[e.interaction.aToB.op]++;
+      opSummary[e.interaction.bToA.op]++;
+    }
+    const maxFaces = data.graph.nodeFields
+      ? Math.max(0, ...data.graph.nodeFields.filter(Boolean).map(f => f.occupiedCount))
+      : 0;
     if (data.overview) {
       const tc = data.overview.triaCount;
       lines.push(data.overview.overview);
-      lines.push(`Tria Prima: Enxofre ${tc.enxofre} · Mercúrio ${tc.mercurio} · Sal ${tc.sal}`);
+      lines.push(`- **Tria Prima:** Enxofre ${tc.enxofre} · Mercúrio ${tc.mercurio} · Sal ${tc.sal}`);
     }
-    lines.push(`Polaridade angular média: ${data.polLabel} (${data.avgPol > 0 ? '+' : ''}${data.avgPol} na escala -1.00 a +1.00)`);
-    lines.push(`Constelações: ${data.graph.constellations.length} · Elos: ${data.graph.edges.length} · Isoladas: ${data.graph.isolated.length}`);
+    lines.push(`- **Polaridade angular média:** ${data.polLabel} (${data.avgPol > 0 ? '+' : ''}${data.avgPol} na escala -1.00 a +1.00)`);
+    lines.push(`- **Topologia:** ${data.graph.constellations.length} constelação(ões) · ${data.graph.edges.length} elo(s) · ${data.graph.isolated.length} isolada(s) · pico ${maxFaces}/6 faces`);
+    if (data.graph.edges.length > 0) {
+      lines.push(`- **Interações em rede:** ${opSummary.potencializa}▲ Potencializa · ${opSummary.restringe}■ Restringe · ${opSummary.equilibra}⚖ Equilibra · ${opSummary.modifica}◈ Modifica`);
+    }
 
     const st = analytics?.stageDetails?.[slot];
     if (st?.criticalNodes?.length > 0) {
-      lines.push(`- **Pontos Críticos (${st.criticalNodes.length}):** ${st.criticalNodes.map(c => `N#${c.nodeNumber} ${c.b5Short} (${c.b1Short}: ${c.reason})`).join('; ')}`);
+      lines.push(`- **⚠ Pontos Críticos (${st.criticalNodes.length}):** ${st.criticalNodes.map(c => `N#${c.nodeNumber} ${c.b5Short} (${c.b1Short}: ${c.reason})`).join('; ')}`);
     }
     if (st?.isolatedStars?.length > 0) {
-      lines.push(`- **Estrelas Isoladas (${st.isolatedStars.length}):** ${st.isolatedStars.map(i => `N#${i.nodeNumber} ${i.b5Short} em ${i.b1Short} (${i.b5Category}: ${i.b5Essence})`).join('; ')}`);
+      lines.push(`- **✦ Estrelas Isoladas (${st.isolatedStars.length}):** ${st.isolatedStars.map(i => `N#${i.nodeNumber} ${i.b5Short} em ${i.b1Short} [${i.b5Category}, R${i.reach}]: ${i.b5Essence}`).join('; ')}`);
     }
     if (st?.aspects && st.aspects.total > 0) {
-      const aspParts = Object.entries(st.aspects.counts).map(([k, v]) => `${k}:${v}`).join(' · ');
-      lines.push(`- **Aspectos 3D nas Constelações (${st.aspects.total} elos):** ${aspParts}`);
+      const aspParts = Object.entries(st.aspects.counts).map(([k, v]) => `${k}: ${v}`).join(' · ');
+      lines.push(`- **△ Aspectos 3D nas Constelações (${st.aspects.total} elos):** ${aspParts}`);
+      if (st.aspects.tensePairs.length > 0) {
+        lines.push(`  - *Pares Tensos:* ${st.aspects.tensePairs.map(p => `${p.symbol} ${p.angle}° N#${p.a} ${p.nameA} ↔ N#${p.b} ${p.nameB}`).join('; ')}`);
+      }
+      if (st.aspects.harmonicPairs.length > 0) {
+        lines.push(`  - *Pares Harmônicos:* ${st.aspects.harmonicPairs.map(p => `${p.symbol} ${p.angle}° N#${p.a} ${p.nameA} ↔ N#${p.b} ${p.nameB}`).join('; ')}`);
+      }
     }
 
     for (const c of data.graph.constellations) {
@@ -820,45 +856,92 @@ function buildReadingExportText(sim, question, sPast, sPres, sFut, synthDepth, a
         .map(idx => {
           const f = data.graph.nodeFields?.[idx];
           const b5 = data.items[idx].resolved.layers[4].cell;
-          return `N#${idx + 1} (${data.items[idx].resolved.layers[0].cell.shortName} › ${b5.name} [${b5.category}]${f ? `, ${f.occupiedCount}/6f` : ''})`;
+          const hubMark = c.dynamics && c.dynamics.hubNodeIndex === idx && f && f.occupiedCount >= 2 ? '★ ' : '';
+          return `${hubMark}N#${idx + 1} (${data.items[idx].resolved.layers[0].cell.shortName} › ${b5.name} [${b5.category}]${f ? `, ${f.occupiedCount}/6f` : ''})`;
         })
         .join(', ');
-      lines.push(`- **Constelação #${c.id}** [${c.dynamics ? c.dynamics.regimeLabel : c.dominantElement}]: ${members}`);
-      if (c.dynamics) lines.push(`  - Dinâmica: ${c.dynamics.summary}`);
+      const cDepth = buildConstellationDepthReading(c, data.items, data.graph);
+      lines.push(`### Constelação #${c.id} [${c.dynamics ? c.dynamics.regimeLabel : c.dominantElement}] (${c.nodes.length} nodos · ${c.edges.length} elos)`);
+      lines.push(`- **Membros:** ${members}`);
+      if (c.dynamics) lines.push(`- **Dinâmica:** ${c.dynamics.summary}`);
       for (const e of c.edges) {
         const aspStr = e.aspect ? `${e.aspect.symbol} ${e.aspect.angle}° ${e.aspect.name}` : '';
         if (e.interaction) {
-          lines.push(`  - Elo N#${e.a + 1} (${e.faceA}) ↔ N#${e.b + 1} (${e.faceB}) [${aspStr}]: ${e.interaction.pairHeadline} — ${e.interaction.pairSummary}`);
+          lines.push(`- **Elo N#${e.a + 1} (${e.faceA}) ↔ N#${e.b + 1} (${e.faceB}) [${aspStr} · d=${e.dist}]:** ${e.interaction.pairHeadline} — ${e.interaction.pairSummary}`);
         }
       }
+      lines.push(`- **⚙ Prática:** ${cDepth.pratica}`);
+      lines.push(`- **✦ Esotérica:** ${cDepth.esoterica}`);
+      lines.push(`- **◎ Psicológica:** ${cDepth.psicologica}`);
+      lines.push(`- **◈ Filosófica:** ${cDepth.filosofica}`);
     }
     lines.push('');
   }
 
-  lines.push('## Fichas dos Nodos (Arco Temporal, 5 Camadas B1→B5 & Referências Externas)');
+  const activeData = sFut.readyCount > 0 ? sFut : sPres.readyCount > 0 ? sPres : sPast;
+  lines.push('## Fichas Completas dos Nodos (Arco Temporal, 6 Faces, 5 Camadas B1→B5, 4 Dimensões & Referências)');
   for (const n of sim.nodes) {
     const fmtStack = (mark) => {
       if (!mark) return '—';
       return mark.resolved.layers.map(l => `B${l.level}:${l.cell.shortName}`).join(' › ');
     };
     const activeMark = n.future || n.present || n.past;
-    const b5 = activeMark ? activeMark.resolved.layers[4].cell : n.currentResolved.layers[4].cell;
+    const res = activeMark ? activeMark.resolved : n.currentResolved;
+    const chain = res.layers.map(l => l.cell);
+    const ints = res.layers.map(l => l.intensity);
+    const vecs = res.layers.map(l => l.localVec);
+    const interp = interpretPath(chain, ints, vecs);
+    const b5 = res.layers[4].cell;
+    const nodeDepth = buildCellDepthReading(b5, 5, interp);
+    const f0Info = interpretLaunchForce(n.initialForce);
+    const field = activeData.graph.nodeFields?.[n.index];
     const arc = evaluateTemporalArc(n);
     const arcTag = [
-      arc.pastToPresent ? `Origem ${arc.pastToPresent.verb} Atual` : null,
-      arc.presentToFuture ? `Atual ${arc.presentToFuture.verb} Futuro` : null,
-    ].filter(Boolean).join(' · ');
-    const links = buildExternalReferences(b5, 5).slice(0, 2).map(l => `${l.label}: ${l.url}`).join(' | ');
-    lines.push(`- **N#${n.index + 1}** (F₀=${n.initialForce}, ${activeMark?.dominantFocus?.label || `Núcleo G=${sim.gravity}`}):`);
-    lines.push(`  - Passado: ${fmtStack(n.past)}`);
-    lines.push(`  - Presente: ${fmtStack(n.present)}`);
-    lines.push(`  - Futuro${n.future ? ` [${n.future.triggerLabel}]` : ''}: ${fmtStack(n.future)}`);
-    if (arcTag) lines.push(`  - Arco: ${arcTag}`);
-    lines.push(`  - Entidade ativa (${b5.name} · ${b5.category}): ${b5.description}`);
-    lines.push(`  - Referências abertas: ${links}`);
+      arc.pastToPresent ? `Origem ${arc.pastToPresent.verb} Atual (${arc.pastToPresent.summary})` : null,
+      arc.presentToFuture ? `Atual ${arc.presentToFuture.verb} Futuro (${arc.presentToFuture.summary})` : null,
+    ].filter(Boolean).join(' | ');
+    const links = buildExternalReferences(b5, 5).map(l => `[${l.label}](${l.url})`).join(' · ');
+
+    lines.push(`### N#${n.index + 1} — ${res.layers[0].cell.shortName} › ${b5.name} (${b5.category})`);
+    lines.push(`- **Impulso Inicial:** ${f0Info.summary}`);
+    lines.push(`- **Foco Gravitacional Dominante:** ${activeMark?.dominantFocus?.label || `Núcleo Central (G=${sim.gravity})`}${n.wandererPeak && n.wandererPeak.maxShare >= 0.12 ? ` · Perturbação Errante #${n.wandererPeak.id} (${n.wandererPeak.pattern}, pico ${Math.round(n.wandererPeak.maxShare * 100)}%)` : ''}`);
+    lines.push(`- **Arco Temporal:** Passado [${fmtStack(n.past)}] → Presente [${fmtStack(n.present)}] → Futuro${n.future ? ` (${n.future.triggerLabel})` : ''} [${fmtStack(n.future)}]`);
+    if (arcTag) lines.push(`- **Dinâmica Temporal:** ${arcTag}`);
+    if (field) {
+      lines.push(`- **Campo das 6 Faces:** ${field.occupiedCount}/6 ocupadas · ${field.role} · Estado: ${field.netState.label} (${field.countsIn.potencializa}▲ · ${field.countsIn.restringe}■ · ${field.countsIn.equilibra}⚖ · ${field.countsIn.modifica}◈)`);
+    }
+    lines.push(`- **5 Camadas Herdadas (B1 → B5) · Polaridade ${interp.angularPolarity.polarityLabel} (${interp.angularPolarity.score > 0 ? '+' : ''}${interp.angularPolarity.score}):**`);
+    for (let i = 0; i < res.layers.length; i++) {
+      const l = res.layers[i];
+      const st = interp.stack[i];
+      const aspTxt = st?.aspect ? ` · ${st.aspect.symbol} ${st.aspect.angle}° ${st.aspect.name}` : '';
+      const opTxt = st?.interaction ? ` · ${st.interaction.symbol} ${st.interaction.shortLabel}` : '';
+      lines.push(`  - **B${l.level} (${l.cell.category}):** ${l.cell.name} (${l.intensity}%${aspTxt}${opTxt}) — ${l.cell.description}`);
+    }
+    lines.push(`- **Sobreposição:** ${interp.layeredNarrative}`);
+    lines.push(`- **Possibilidades:** *Fluxo:* ${interp.possibilities.flow} | *Atrito/Saturação:* ${interp.possibilities.tension} | *Chave:* ${interp.possibilities.action}`);
+    lines.push(`- **Leitura 4D do Nodo:**`);
+    lines.push(`  - *Prática:* ${nodeDepth.pratica}`);
+    lines.push(`  - *Esotérica:* ${nodeDepth.esoterica}`);
+    lines.push(`  - *Psicológica:* ${nodeDepth.psicologica}`);
+    lines.push(`  - *Filosófica:* ${nodeDepth.filosofica}`);
+    lines.push(`- **Referências Externas (${b5.name}):** ${links}`);
+    lines.push('');
   }
 
   return lines.join('\n');
+}
+
+function downloadMarkdownFile(filename, content) {
+  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export function renderCastSynthesisTab(ctx) {
@@ -1001,7 +1084,7 @@ export function renderCastSynthesisTab(ctx) {
         value="${escapeHtml(state.castQuestion || '')}" />
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="cast-pill primary" id="copy-reading-btn" style="flex:1;min-width:170px;padding:9px 12px;border-radius:10px">
-          📋 Copiar Leitura Completa
+          📥 Baixar Leitura (.md)
         </button>
         <button class="cast-pill" id="open-methods-btn" style="padding:9px 12px;border-radius:10px">
           📖 Como Ler (Métodos)
@@ -1055,17 +1138,21 @@ export function renderCastSynthesisTab(ctx) {
 
   const copyBtn = document.getElementById('copy-reading-btn');
   if (copyBtn) {
-    copyBtn.addEventListener('click', async () => {
+    copyBtn.addEventListener('click', () => {
       const liveDepth = buildSynthesisDepthReading(sim, state.castQuestion, sPast, sPres, sFut, analytics);
       const text = buildReadingExportText(sim, state.castQuestion, sPast, sPres, sFut, liveDepth, analytics);
+      const now = new Date();
+      const pad = (v) => String(v).padStart(2, '0');
+      const slug = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}h${pad(now.getMinutes())}`;
+      const filename = `oraculo-3d-leitura-${slug}.md`;
       try {
-        await navigator.clipboard.writeText(text);
-        copyBtn.textContent = '✓ Leitura completa copiada!';
+        downloadMarkdownFile(filename, text);
+        copyBtn.textContent = `✓ Baixado: ${filename}`;
         setTimeout(() => {
-          copyBtn.textContent = '📋 Copiar Leitura Completa';
-        }, 2200);
+          copyBtn.textContent = '📥 Baixar Leitura (.md)';
+        }, 2500);
       } catch {
-        copyBtn.textContent = 'Não foi possível copiar automaticamente';
+        copyBtn.textContent = 'Não foi possível baixar o arquivo .md';
       }
     });
   }

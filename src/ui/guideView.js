@@ -160,7 +160,7 @@ function renderLeituraSection() {
         <li><strong>Defina sua intenção:</strong> escreva a pergunta na aba <em>Síntese</em> e escolha quantos nodos lançar (6–12 para foco direto; 15–30 para panorama amplo).</li>
         <li><strong>Leia cada ato quando travar:</strong> Passado (+50%) → clique <strong>▶ Prosseguir</strong> → Presente (0%) → <strong>▶ Prosseguir</strong> → Futuro (-50% / Órbita).</li>
         <li><strong>Cruze a Síntese com os Nodos:</strong> na aba <em>Síntese</em>, toque nos chips de <strong>Pontos Críticos</strong> e <strong>Estrelas Isoladas</strong> para abrir direto a ficha de 5 camadas (B1→B5) e links externos de estudo.</li>
-        <li><strong>Exporte o Registro:</strong> use <strong>📋 Copiar Leitura Completa</strong> para salvar o relatório em Markdown com legenda, física interpretada, constelações, aspectos 3D e links de referência.</li>
+        <li><strong>Exporte o Registro:</strong> use <strong>📥 Baixar Leitura (.md)</strong> para baixar o relatório completo em Markdown com legenda, síntese 4D, física interpretada, constelações, aspectos 3D, fichas de 5 camadas e links de referência.</li>
       </ol>
     </div>
   `;
