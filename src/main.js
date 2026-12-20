@@ -15,6 +15,7 @@ import {
   updateCastLiveUI,
 } from './ui/castView.js';
 import { renderGuideOverlay } from './ui/guideView.js';
+import { renderDictionaryOverlay } from './ui/dictionaryView.js';
 
 const state = {
   mode: 'explore', // 'explore' | 'cast'
@@ -44,6 +45,18 @@ const state = {
   guideOpen: false,
   guideTab: 'matriz',
 
+  // Dicionário & Faces Herdadas em tela cheia
+  dictOpen: false,
+  dict: {
+    tab: 'isoladas', // 'isoladas' | 'faces'
+    query: '',
+    blockFilter: 'all',
+    selectedCellId: 'b5_goetia_29', // Astaroth como exemplo inicial de múltiplas faces
+    rootId: null,
+    b2Id: null,
+    anglePreset: 'auto',
+  },
+
   // Gaveta compartilhada
   sheetExpanded: false,
 };
@@ -61,6 +74,8 @@ const dom = {
   floorRow: document.getElementById('floor-row'),
   catRow: document.getElementById('cat-row'),
   filterToggleBtn: document.getElementById('filter-toggle-btn'),
+  dictOpenBtn: document.getElementById('dict-open-btn'),
+  dictOverlay: document.getElementById('dict-overlay'),
   guideOpenBtn: document.getElementById('guide-open-btn'),
   guideOverlay: document.getElementById('guide-overlay'),
   modeToggleBtn: document.getElementById('mode-toggle-btn'),
@@ -369,6 +384,7 @@ function renderSheetContent() {
 }
 
 function openGuide(tab = state.guideTab) {
+  if (state.dictOpen) closeDictionary();
   state.guideOpen = true;
   state.guideTab = tab;
   dom.guideOverlay.classList.remove('hidden');
@@ -378,6 +394,25 @@ function openGuide(tab = state.guideTab) {
 function closeGuide() {
   state.guideOpen = false;
   dom.guideOverlay.classList.add('hidden');
+}
+
+function renderDictionary() {
+  renderDictionaryOverlay(dom.dictOverlay, state.dict, renderDictionary, closeDictionary);
+}
+
+function openDictionary() {
+  if (state.guideOpen) closeGuide();
+  if (state.mode === 'explore' && state.selectedCell) {
+    state.dict.selectedCellId = state.selectedCell.id;
+  }
+  state.dictOpen = true;
+  dom.dictOverlay.classList.remove('hidden');
+  renderDictionary();
+}
+
+function closeDictionary() {
+  state.dictOpen = false;
+  dom.dictOverlay.classList.add('hidden');
 }
 
 // ===== EVENTOS GERAIS =====
@@ -393,11 +428,17 @@ dom.filterToggleBtn.addEventListener('click', () => {
 
 dom.resetCamBtn.addEventListener('click', () => scene3d.resetCamera());
 
+if (dom.dictOpenBtn) {
+  dom.dictOpenBtn.addEventListener('click', () => openDictionary());
+}
 if (dom.guideOpenBtn) {
   dom.guideOpenBtn.addEventListener('click', () => openGuide());
 }
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && state.guideOpen) closeGuide();
+  if (e.key === 'Escape') {
+    if (state.guideOpen) closeGuide();
+    if (state.dictOpen) closeDictionary();
+  }
 });
 
 dom.castLaunchBtn.addEventListener('click', handleLaunchOrProceed);

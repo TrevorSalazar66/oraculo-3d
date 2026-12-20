@@ -43,6 +43,7 @@ const html = `<!doctype html>
           <span class="brand-badge" id="brand-badge">B1 · 3³</span>
         </div>
         <div class="header-actions">
+          <button class="icon-btn" id="dict-open-btn" title="Dicionário de Células e Faces Herdadas">📖 Dicionário</button>
           <button class="icon-btn" id="guide-open-btn" title="Guia e Tutorial completo">? Guia</button>
           <button class="icon-btn" id="filter-toggle-btn" title="Filtros">Filtros</button>
           <button class="icon-btn" id="reset-cam-btn" title="Centralizar câmera">⟲</button>
@@ -89,6 +90,7 @@ const html = `<!doctype html>
     </section>
 
     <div class="guide-overlay hidden" id="guide-overlay"></div>
+    <div class="guide-overlay hidden" id="dict-overlay"></div>
   </div>
 
   <script>${bundledJs}</script>

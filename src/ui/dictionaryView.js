@@ -1,0 +1,357 @@
+// Tela cheia do Dicionário do Oráculo 3D:
+// 1) Células Isoladas (catálogo completo das 557 definições puras com filtros e ficha detalhada)
+// 2) Faces Herdadas (mostra automaticamente como qualquer célula muda de face conforme o caminho B1 -> B5 e o ângulo 3D)
+
+import { BLOCKS, getCellAt, searchAllCatalog } from '../data/index.js';
+import { ASPECT_DEFS } from '../engine/aspects.js';
+import { getSemanticProfile } from '../engine/semantics.js';
+import { interpretPath } from '../engine/interpreter.js';
+import { escapeHtml } from './utils.js';
+
+// 6 terrenos-raiz arquetípicos de B1 para a galeria automática de faces herdadas
+const SHOWCASE_ROOTS = [
+  { coord: [0, 2, 0], label: 'Fogo·Enxofre (Ignição)' },
+  { coord: [2, 1, 0], label: 'Ar·Mercúrio (Vento / Lucidez)' },
+  { coord: [2, 1, 2], label: 'Água·Mercúrio (Maré / Vínculo)' },
+  { coord: [0, 0, 2], label: 'Terra·Sal (Compressão / Forma)' },
+  { coord: [1, 0, 2], label: 'Gelo/Lama·Sal (Preservação)' },
+  { coord: [1, 1, 1], label: 'Núcleo·Éter (Amplificação Pura)' },
+];
+
+// Vetores sintéticos para simular o ângulo de entrada da célula em relação à camada superior
+const ANGLE_PRESETS = [
+  { id: 'auto', label: 'Geometria Natural da Célula', vec: null },
+  { id: 'conjuncao', label: '☌ 0° Conjunção (Exaltação Direta)', vec: { x: 1, y: 0, z: 0 } },
+  { id: 'sextil', label: '⚹ 60° Sextil (Via Aberta)', vec: { x: 0.5, y: 0.866, z: 0 } },
+  { id: 'quadratura', label: '□ 90° Quadratura (Atrito / Prova)', vec: { x: 0, y: 1, z: 0 } },
+  { id: 'trigono', label: '△ 120° Trígono (Fluxo Puro)', vec: { x: -0.5, y: 0.866, z: 0 } },
+  { id: 'oposicao', label: '☍ 180° Oposição (Detrimento / Sombra)', vec: { x: -1, y: 0, z: 0 } },
+];
+
+function findCellWithLevel(cellId) {
+  for (let i = 0; i < BLOCKS.length; i++) {
+    const found = BLOCKS[i].cells.find(c => c.id === cellId);
+    if (found) return { cell: found, levelIndex: i };
+  }
+  // Fallback: Astaroth (ótimo exemplo de múltiplas faces!) ou primeira célula de B5
+  const fallback = BLOCKS[4].cells.find(c => c.id === 'b5_goetia_29') || BLOCKS[4].cells[0];
+  return { cell: fallback, levelIndex: 4 };
+}
+
+function buildChainForCell(targetCell, levelIndex, rootCell, b2Cell) {
+  if (levelIndex === 0) return [targetCell];
+  const chain = [rootCell];
+  for (let i = 1; i < levelIndex; i++) {
+    if (i === 1 && b2Cell) chain.push(b2Cell);
+    else chain.push(BLOCKS[i].cells[0]);
+  }
+  chain.push(targetCell);
+  return chain;
+}
+
+function buildSyntheticVecs(chainLength, anglePresetId) {
+  if (!anglePresetId || anglePresetId === 'auto') return null;
+  const preset = ANGLE_PRESETS.find(p => p.id === anglePresetId);
+  if (!preset || !preset.vec) return null;
+  const baseVec = { x: 1, y: 0, z: 0 };
+  const vecs = [];
+  for (let i = 0; i < chainLength; i++) {
+    vecs.push(i === chainLength - 1 ? preset.vec : baseVec);
+  }
+  return vecs;
+}
+
+function getFilteredCells(dictState) {
+  const q = (dictState.query || '').trim();
+  if (q) {
+    const found = searchAllCatalog(q);
+    return dictState.blockFilter === 'all'
+      ? found
+      : found.filter(r => r.levelIndex === Number(dictState.blockFilter));
+  }
+
+  const out = [];
+  BLOCKS.forEach((block, levelIndex) => {
+    if (dictState.blockFilter !== 'all' && levelIndex !== Number(dictState.blockFilter)) return;
+    for (const cell of block.cells) {
+      out.push({ levelIndex, level: block.level, blockTitle: block.shortTitle, cell });
+    }
+  });
+  return out;
+}
+
+function renderIsolatedTab(dictState) {
+  const blockBtns = [
+    ['all', 'Todos (557)'],
+    ['0', 'B1 (27)'],
+    ['1', 'B2 (64)'],
+    ['2', 'B3 (125)'],
+    ['3', 'B4 (125)'],
+    ['4', 'B5 (216)'],
+  ]
+    .map(
+      ([val, label]) =>
+        `<button class="chip ${String(dictState.blockFilter) === val ? 'selected' : ''}" data-dblock="${val}">${label}</button>`
+    )
+    .join('');
+
+  const items = getFilteredCells(dictState);
+  const { cell: selCell, levelIndex: selLvl } = findCellWithLevel(dictState.selectedCellId);
+  const selBlock = BLOCKS[selLvl];
+  const prof = getSemanticProfile(selCell, selLvl + 1);
+
+  const listHtml =
+    items.length === 0
+      ? `<div class="empty-state">Nenhuma célula encontrada para "${escapeHtml(dictState.query)}".</div>`
+      : items
+          .slice(0, 80)
+          .map(
+            (r) => `<button class="dict-item ${r.cell.id === selCell.id ? 'selected' : ''}" data-dcell="${r.cell.id}">
+              <span class="cell-swatch" style="background:${r.cell.color}"></span>
+              <span class="dict-item-main">
+                <span class="dict-item-name">${escapeHtml(r.cell.name)}</span>
+                <span class="dict-item-sub">B${r.level} · ${escapeHtml(r.cell.category)}</span>
+              </span>
+            </button>`
+          )
+          .join('');
+
+  const truncatedNote =
+    items.length > 80
+      ? `<div style="font-size:11px;color:#94a3b8;text-align:center;padding:6px">Exibindo 80 de ${items.length} células — refine na busca ou filtre por bloco.</div>`
+      : '';
+
+  return `
+    <div class="guide-card">
+      <div class="section-head" style="margin-bottom:8px">
+        <span class="section-title">Ficha da Célula Isolada (Signo Puro)</span>
+        <span class="tag" style="padding:2px 8px;font-size:10px">B${selBlock.level} · ${escapeHtml(selCell.category)}</span>
+      </div>
+      <div class="cell-header" style="margin-bottom:8px">
+        <div class="cell-title-wrap">
+          <div class="cell-kicker">
+            <span class="cell-swatch" style="background:${selCell.color}"></span>
+            <span>${escapeHtml(selCell.subgroup || selCell.floorName)}</span>
+          </div>
+          <div class="cell-title">${escapeHtml(selCell.name)}</div>
+        </div>
+        <button class="enter-btn" id="dict-open-faces-btn">Ver Faces Herdadas →</button>
+      </div>
+      <p class="section-body" style="margin-bottom:10px">${escapeHtml(selCell.description)}</p>
+
+      <div class="meta-grid" style="margin-bottom:10px">
+        <div class="meta-box"><div class="meta-k">Elemento Simbólico</div><div class="meta-v">${escapeHtml(prof.elementLabel)}</div></div>
+        <div class="meta-box"><div class="meta-k">Regime (Tria Prima)</div><div class="meta-v">${escapeHtml(prof.triaShort)}</div></div>
+        <div class="meta-box"><div class="meta-k">Domínio Funcional</div><div class="meta-v">${escapeHtml(prof.domainLabel)}</div></div>
+        <div class="meta-box"><div class="meta-k">Posição em B${selBlock.level} (${selBlock.size}³)</div><div class="meta-v">X:${selCell.x} · Y:${selCell.y} · Z:${selCell.z}</div></div>
+      </div>
+
+      <div class="poss-list">
+        <div class="poss-item flow"><span class="poss-label">Expressão Pura em Fluxo / Exaltação</span>${escapeHtml(prof.flow)}</div>
+        <div class="poss-item tension"><span class="poss-label">Expressão Pura sob Saturação / Detrimento</span>${escapeHtml(prof.tension)}</div>
+        <div class="poss-item action"><span class="poss-label">Pergunta-Chave da Célula</span>${escapeHtml(prof.question)}</div>
+      </div>
+    </div>
+
+    <div class="guide-card">
+      <input type="search" class="search-input" id="dict-search-input" placeholder="Buscar entre as 557 células (ex.: Astaroth, Vehuiah, 3 de Espadas, Oxum, Isa)..." value="${escapeHtml(dictState.query || '')}" />
+      <div class="filter-row" style="margin-bottom:8px">${blockBtns}</div>
+      <div class="dict-grid">${listHtml}</div>
+      ${truncatedNote}
+    </div>
+  `;
+}
+
+function renderInheritedFacesTab(dictState) {
+  const { cell: selCell, levelIndex: selLvl } = findCellWithLevel(dictState.selectedCellId);
+  const selBlock = BLOCKS[selLvl];
+  const rootCell = BLOCKS[0].cells.find(c => c.id === dictState.rootId) || getCellAt(0, 0, 2, 0);
+  const b2Cell = BLOCKS[1].cells.find(c => c.id === dictState.b2Id) || BLOCKS[1].cells[0];
+
+  const chain = buildChainForCell(selCell, selLvl, rootCell, b2Cell);
+  const vecs = buildSyntheticVecs(chain.length, dictState.anglePreset);
+  const interp = interpretPath(chain, null, vecs);
+  const chem = interp.chemistry;
+  const ang = interp.angularPolarity;
+
+  const rootOptions = BLOCKS[0].cells
+    .map(c => `<option value="${c.id}" ${c.id === rootCell.id ? 'selected' : ''}>B1: ${escapeHtml(c.name)}</option>`)
+    .join('');
+
+  const b2Options = BLOCKS[1].cells
+    .map(c => `<option value="${c.id}" ${c.id === b2Cell.id ? 'selected' : ''}>B2: ${escapeHtml(c.name)} (${escapeHtml(c.category)})</option>`)
+    .join('');
+
+  const angleOptions = ANGLE_PRESETS
+    .map(p => `<option value="${p.id}" ${p.id === dictState.anglePreset ? 'selected' : ''}>${escapeHtml(p.label)}</option>`)
+    .join('');
+
+  // Galeria automática de 6 faces herdadas sob diferentes terrenos de B1
+  const facesGalleryHtml =
+    selLvl === 0
+      ? `<div class="guide-note">Esta célula já é um <strong>Clima-Raiz (B1)</strong> — ela não herda camadas acima, mas define a atmosfera para todos os 216.000.000 de subcubos internos. Escolha uma célula de <strong>B2, B3, B4 ou B5</strong> na aba <em>Células Isoladas</em> para ver suas múltiplas faces herdadas.</div>`
+      : `<div class="faces-grid">
+          ${SHOWCASE_ROOTS.map(({ coord, label }) => {
+            const rCell = getCellAt(0, coord[0], coord[1], coord[2]);
+            const sampleChain = buildChainForCell(selCell, selLvl, rCell, b2Cell);
+            const sampleInterp = interpretPath(sampleChain, null, vecs);
+            return `<div class="face-card" style="border-top:3px solid ${rCell.color}">
+              <div class="face-card-head">
+                <span class="face-root">${escapeHtml(label)}</span>
+                <span class="chem-badge" style="background:${sampleInterp.chemistry.badgeColor}">${escapeHtml(sampleInterp.chemistry.badge.split(' / ')[0])}</span>
+              </div>
+              <div class="face-pol" style="color:${sampleInterp.angularPolarity.polarityColor}">
+                ${escapeHtml(sampleInterp.angularPolarity.polarityLabel)}
+              </div>
+              <p class="face-text">${escapeHtml(sampleInterp.specialNuance || sampleInterp.possibilities.flow)}</p>
+              <p class="face-shadow"><strong>Em excesso:</strong> ${escapeHtml(sampleInterp.possibilities.tension)}</p>
+            </div>`;
+          }).join('')}
+        </div>`;
+
+  return `
+    <div class="guide-card">
+      <div class="section-head" style="margin-bottom:6px">
+        <span class="section-title">Laboratório de Faces Herdadas</span>
+        <button class="chip" id="dict-pick-another-btn">Trocar Célula (B${selBlock.level})</button>
+      </div>
+      <div class="cell-header" style="margin-bottom:8px">
+        <div class="cell-title-wrap">
+          <div class="cell-kicker">
+            <span class="cell-swatch" style="background:${selCell.color}"></span>
+            <span>Signo-alvo: B${selBlock.level} · ${escapeHtml(selCell.category)}</span>
+          </div>
+          <div class="cell-title">${escapeHtml(selCell.name)}</div>
+        </div>
+        <span class="chem-badge" style="background:${ang.polarityColor}">${escapeHtml(ang.polarityLabel)}</span>
+      </div>
+
+      ${selLvl > 0 ? `
+        <div class="dict-controls">
+          <label class="dict-field">
+            <span>Clima-Raiz (B1)</span>
+            <select class="context-select" id="dict-root-select">${rootOptions}</select>
+          </label>
+          ${selLvl >= 2 ? `
+            <label class="dict-field">
+              <span>Motor Intermediário (B2)</span>
+              <select class="context-select" id="dict-b2-select">${b2Options}</select>
+            </label>` : ''}
+          <label class="dict-field">
+            <span>Aspecto Angular 3D na Entrada</span>
+            <select class="context-select" id="dict-angle-select">${angleOptions}</select>
+          </label>
+        </div>
+      ` : ''}
+
+      <div class="section-card" style="margin-top:10px;margin-bottom:0">
+        <div class="section-head">
+          <span class="section-title">Face Manifestada neste Caminho</span>
+          <span class="chem-badge" style="background:${chem.badgeColor}">${escapeHtml(chem.badge.split(' / ')[0])}</span>
+        </div>
+        <p class="section-body" style="margin-bottom:6px">${escapeHtml(interp.layeredNarrative)}</p>
+        <p class="section-body" style="color:#cbd5e1;font-size:12px;margin-bottom:6px">${escapeHtml(ang.summary)}</p>
+        ${interp.specialNuance ? `<div class="nuance-box"><strong>Sobreposição Destacada:</strong> ${escapeHtml(interp.specialNuance)}</div>` : ''}
+        <div class="poss-list" style="margin-top:8px">
+          <div class="poss-item flow"><span class="poss-label">Em Fluxo</span>${escapeHtml(interp.possibilities.flow)}</div>
+          <div class="poss-item tension"><span class="poss-label">Em Detrimento / Sombra</span>${escapeHtml(interp.possibilities.tension)}</div>
+          <div class="poss-item action"><span class="poss-label">Chave Prática</span>${escapeHtml(interp.possibilities.action)}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="guide-card">
+      <h3>6 Faces Arquetípicas de "${escapeHtml(selCell.name)}" em Terrenos Distintos</h3>
+      <p>Veja como a mesma célula muda de comportamento conforme o <strong>Clima-Raiz (B1)</strong> onde ela é encontrada:</p>
+      ${facesGalleryHtml}
+    </div>
+  `;
+}
+
+export function renderDictionaryOverlay(overlayEl, dictState, onUpdate, onClose) {
+  const bodyHtml =
+    dictState.tab === 'isoladas'
+      ? renderIsolatedTab(dictState)
+      : renderInheritedFacesTab(dictState);
+
+  overlayEl.innerHTML = `
+    <div class="guide-panel" role="dialog" aria-modal="true" aria-label="Dicionário do Oráculo 3D">
+      <header class="guide-header">
+        <div>
+          <div class="guide-kicker">Enciclopédia da Matriz · 557 Definições</div>
+          <h2 class="guide-title">Dicionário & Faces Herdadas</h2>
+        </div>
+        <button class="icon-btn" id="dict-close-btn" aria-label="Fechar dicionário">✕ Fechar</button>
+      </header>
+      <nav class="guide-tabs">
+        <button class="guide-tab ${dictState.tab === 'isoladas' ? 'active' : ''}" data-dtab="isoladas">Células Isoladas (557)</button>
+        <button class="guide-tab ${dictState.tab === 'faces' ? 'active' : ''}" data-dtab="faces">Faces Herdadas (Por Caminho)</button>
+      </nav>
+      <div class="guide-body">${bodyHtml}</div>
+    </div>
+  `;
+
+  overlayEl.querySelector('#dict-close-btn')?.addEventListener('click', onClose);
+
+  overlayEl.querySelectorAll('[data-dtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      dictState.tab = btn.dataset.dtab;
+      onUpdate();
+    });
+  });
+
+  // Eventos da aba Células Isoladas
+  const searchInput = overlayEl.querySelector('#dict-search-input');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      dictState.query = e.target.value;
+      const pos = e.target.selectionStart;
+      onUpdate();
+      const nextInput = overlayEl.querySelector('#dict-search-input');
+      if (nextInput) {
+        nextInput.focus();
+        if (pos !== null) nextInput.setSelectionRange(pos, pos);
+      }
+    });
+  }
+
+  overlayEl.querySelectorAll('[data-dblock]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      dictState.blockFilter = btn.dataset.dblock;
+      onUpdate();
+    });
+  });
+
+  overlayEl.querySelectorAll('[data-dcell]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      dictState.selectedCellId = btn.dataset.dcell;
+      onUpdate();
+    });
+  });
+
+  overlayEl.querySelector('#dict-open-faces-btn')?.addEventListener('click', () => {
+    dictState.tab = 'faces';
+    onUpdate();
+  });
+
+  // Eventos da aba Faces Herdadas
+  overlayEl.querySelector('#dict-pick-another-btn')?.addEventListener('click', () => {
+    dictState.tab = 'isoladas';
+    onUpdate();
+  });
+
+  overlayEl.querySelector('#dict-root-select')?.addEventListener('change', (e) => {
+    dictState.rootId = e.target.value;
+    onUpdate();
+  });
+
+  overlayEl.querySelector('#dict-b2-select')?.addEventListener('change', (e) => {
+    dictState.b2Id = e.target.value;
+    onUpdate();
+  });
+
+  overlayEl.querySelector('#dict-angle-select')?.addEventListener('change', (e) => {
+    dictState.anglePreset = e.target.value;
+    onUpdate();
+  });
+}

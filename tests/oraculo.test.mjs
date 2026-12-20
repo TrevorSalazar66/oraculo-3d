@@ -202,3 +202,19 @@ test('Constelações emergentes nos 3 pontos temporais e interpretador de caminh
   const cInterp = interpretConstellation(pastItems.slice(0, 3).map(it => it.resolved));
   assert.ok(cInterp.overview.length > 10);
 });
+
+test('Dicionário & Faces Herdadas: mesma célula sob terrenos distintos gera faces distintas', () => {
+  const astaroth = BLOCKS[4].cells.find(c => c.id === 'b5_goetia_29');
+  assert.ok(astaroth);
+
+  const fogoEnxofre = getCellAt(0, 0, 2, 0);
+  const terraSal = getCellAt(0, 0, 0, 2);
+  const eter = getCellAt(0, 1, 1, 1);
+
+  const faceFogo = interpretPath([fogoEnxofre, BLOCKS[1].cells[0], BLOCKS[2].cells[0], BLOCKS[3].cells[0], astaroth]);
+  const faceTerra = interpretPath([terraSal, BLOCKS[1].cells[0], BLOCKS[2].cells[0], BLOCKS[3].cells[0], astaroth]);
+  const faceEter = interpretPath([eter, BLOCKS[1].cells[0], BLOCKS[2].cells[0], BLOCKS[3].cells[0], astaroth]);
+
+  assert.notEqual(faceFogo.layeredNarrative, faceTerra.layeredNarrative);
+  assert.notEqual(faceFogo.chemistry.kind, faceEter.chemistry.kind);
+});
